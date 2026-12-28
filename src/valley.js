@@ -1,3 +1,4 @@
+import { terrainSampling } from './terrain-sampling.js';
 import { createCrater } from './crater.js';
 import { landingScrub } from './landing-scrub.js';
 import { scrubBelt, stationSpacing, stationStart } from './range-corridor.js';
@@ -111,23 +112,32 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
         '#include <begin_vertex>\nsoilDamage=scar; coord=position; slope=normal.y; sunlit=sunMask;',
       );
     shader.fragmentShader =
+      terrainSampling +
       'varying float soilDamage; uniform float footprint; uniform sampler2D rockTex, valleyTex; varying vec3 coord; varying float slope, sunlit;\n' +
       shader.fragmentShader
         .replace(
           '#include <map_fragment>',
           `
-      #include <map_fragment>
       float d=length(coord-cameraPosition);
       vec2 p=coord.xz;
-      vec3 broad=texture2D(valleyTex,p/1900.+texture2D(valleyTex,p/5470.).rg*.52).rgb;
-      vec3 mottling=texture2D(valleyTex,mat2(.71,-.71,.71,.71)*p/358.).rgb;
-      vec3 basin=(broad*.52+mottling*.3+texture2D(valleyTex,mat2(.81,.59,-.59,.81)*p/891.).rgb*.18)*vec3(1.68,1.92,2.11);
-      vec3 fine=texture2D(map,p/41.).rgb;
-      vec3 earth=mix(diffuseColor.rgb,fine,smoothstep(10.,78.,d));
+      Patches gravelPatches=soilPatches(vMapUv);
+      vec3 soilMean=vec3(.312,.182,.084);
+      vec3 aerialMean=vec3(.208,.119,.056);
+      vec3 stoneMean=vec3(.096,.074,.045);
+      vec3 closeGround=terrainColor(map,gravelPatches,soilMean);
+      // Continuous distortion follows the larger sediment features. Keep it
+      // out of the survey coordinates so roads still meet physical structures.
+      vec2 warp=texture2D(valleyTex,p/3977.).rg-aerialMean.rg;
+      vec2 basinUV=p+warp*368.;
+      vec3 broad=terrainColor(valleyTex,soilPatches(basinUV/1853.),aerialMean);
+      vec3 mottling=terrainColor(valleyTex,soilPatches(mat2(.71,-.71,.71,.71)*p/358.),aerialMean);
+      vec3 basin=(broad*.52+mottling*.3+texture2D(valleyTex,mat2(.81,.59,-.59,.81)*basinUV/891.).rgb*.18)*vec3(1.68,1.92,2.11);
+      vec3 fine=terrainColor(map,soilPatches(p/41.),soilMean);
+      vec3 earth=mix(closeGround,fine,smoothstep(10.,78.,d));
       earth=mix(earth,basin*(.65+fine.g*2.4),smoothstep(48.,495.,d));
       vec2 cliffUV=(p+vec2(.27,.73)*coord.y)/290.;
-      vec3 stone=texture2D(rockTex,cliffUV).rgb*vec3(2.05,1.43,1.06);
-      vec3 cutStone=texture2D(rockTex,vec2(p.x+p.y*.42,coord.y)*.008).rgb;
+      vec3 stone=terrainColor(rockTex,soilPatches(cliffUV),stoneMean)*vec3(2.05,1.43,1.06);
+      vec3 cutStone=terrainColor(rockTex,soilPatches(vec2(p.x+p.y*.42,coord.y)*.008),stoneMean);
       stone*=.41+cutStone.r*3.9;
       float cliff=1.-smoothstep(.49,.994,slope);
       float bed=coord.y+.026*p.x-.013*p.y+11.*broad.g;
@@ -135,13 +145,13 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
       float strata=.73+.24*layer+.12*sin(.72*bed+3.*mottling.g);
       // Dark mineral seams recede into shadow under the exposed ledges.
       stone*=mix(vec3(.49,.51,.57),vec3(1.09,.99,.87),smoothstep(-.8,.3,layer));
-      float veins=texture2D(rockTex,(p+vec2(.5,.65)*coord.y)*.022).g;
+      float veins=texture2D(rockTex,(p+vec2(.5,.65)*coord.y+warp*63.)*.022).g;
       stone*=vec3(1.07,.88,.85)*(.39+veins*4.2);
       cliff=max(cliff,smoothstep(9.,57.,coord.y)*.84);
       float washes=smoothstep(.15,.39,mottling.r+broad.g*.4);
       earth*=mix(vec3(.62,.73,.81),vec3(1.28,1.16,.98),washes);
       diffuseColor.rgb=mix(earth,stone*strata,cliff*.88);
-      diffuseColor.rgb*=.63+.8*texture2D(valleyTex,p/8400.).r;
+      diffuseColor.rgb*=.63+.8*terrainColor(valleyTex,soilPatches(p/8400.),aerialMean).r;
       // The compacted road bed, softer shoulders and twin ruts are sampled
       // in world space, remaining aligned across the entire flight.
       float road=abs(p.x+sin(.0027*p.y)*136.+sin(.00071*p.y)*300.+sin(.011*p.y)*18.-70.);
@@ -159,20 +169,18 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
       float weight=(1.-smoothstep(5.-border,6.+border,width))*grade;
       float apron=1.-smoothstep(-4.,4.,pad+fine.r*6.);
       float gravel=(1.-smoothstep(6.,15.+border,width))*grade;
-      // Discontinuous vegetation patches with a soft fade to avoid sparkling at altitude.
-      vec2 tile=p/6.;
-      vec2 cell=floor(tile);
-      vec2 scatter=fract(sin(vec2(dot(cell,vec2(12.71,31.17)),dot(cell,vec2(53.9,7.3))))*4271.5);
-      float spot=length(fract(tile)-.17-.66*scatter);
-      float scrub=(1.-smoothstep(.045,.17,spot))*smoothstep(.24,.79,scatter.x+mottling.g-.19);
-      diffuseColor.rgb*=1.-scrub*.81*smoothstep(40.,120.,d)*(1.-smoothstep(1300.,3100.,d));
+      // Subpixel scrub clusters blend into the distant soil. Avoid the
+      // regular dot lattice and let the modeled plants take over nearby.
+      float cover=smoothstep(.09,.19,mottling.g+.39*(broad.g-.12));
+      float fleck=smoothstep(.16,.32,fine.g);
+      diffuseColor.rgb*=1.-.42*cover*fleck*smoothstep(220.,680.,d);
       vec3 dust=vec3(.65,.51,.36)*(.79+fine.x);
       diffuseColor.rgb=mix(diffuseColor.rgb,dust,.34*gravel+.62*weight);
       diffuseColor.rgb=mix(diffuseColor.rgb,dust*.79,apron*.88);
       diffuseColor.rgb*=1.-.34*(1.-smoothstep(.2,.65+border,abs(width-1.3)))*weight;
       diffuseColor.rgb*=1.-.22*(1.-smoothstep(.4,1.5+border,abs(width-6.)))*gravel;
       vec3 shade=vec3(.245,.367,.60);
-      float coverValue=texture2D(valleyTex,mat2(.8,.6,-.6,.8)*p/5100.).r;
+      float coverValue=terrainColor(valleyTex,soilPatches(mat2(.8,.6,-.6,.8)*p/5100.),aerialMean).r;
       float cloudShade=smoothstep(.055,.24,coverValue)*smoothstep(60.,650.,length(p));
       diffuseColor.rgb*=mix(shade,vec3(1.),sunlit)*(1.-.44*cloudShade);
       diffuseColor.rgb*=vec3(.86,.68,.54);
@@ -186,10 +194,16 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
     `,
         )
         .replace(
+          '#include <normal_fragment_maps>',
+          T.ShaderChunk.normal_fragment_maps.replace(
+            'texture2D( normalMap, vNormalMapUv ).xyz',
+            'surfaceSample(normalMap,gravelPatches)',
+          ),
+        )
+        .replace(
           '#include <roughnessmap_fragment>',
           `
-      #include <roughnessmap_fragment>
-      roughnessFactor=max(roughnessFactor,.93);
+      float roughnessFactor=clamp(roughness*surfaceSample(roughnessMap,gravelPatches).g,.76,.99);
     `,
         );
     shader.fragmentShader = shader.fragmentShader.replace(
@@ -199,7 +213,12 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
         // More dust collects on the basin floor. Preserve sidelight on high
         // ridgelines instead of fading an entire range to one fog color.
         float highland=smoothstep(100.,1850.,coord.y);
-        float opacity=1.-exp(-fogDensity*vFogDepth*.99);
+        // Integrate an exponential dust layer along the line of sight.
+        float a=max(0.,cameraPosition.y)/1150.;
+        float b=max(0.,coord.y)/1150.;
+        float dustColumn=abs(a-b)<.001?exp(-a):(exp(-b)-exp(-a))/(a-b);
+        float depth=fogDensity*length(coord-cameraPosition)*(.51+.61*dustColumn);
+        float opacity=1.-exp(-depth);
         vec3 air=mix(fogColor*vec3(1.22,1.06,.91),fogColor*vec3(.67,.8,.99),highland);
         gl_FragColor.rgb=mix(gl_FragColor.rgb,air,opacity*(.98-.22*highland));
       #endif
@@ -350,29 +369,6 @@ function scatter(height, rock, plant) {
     },
     true,
   );
-  // Far scrub uses low round crowns with a shadowed underside.
-  const crown = new T.IcosahedronGeometry(1, 0);
-  const shades = [];
-  for (let i = 0; i < crown.attributes.position.count; i++) {
-    const f = 0.5 + 0.5 * smooth(crown.attributes.position.getY(i), -0.5, 0.6);
-    shades.push(0.32 * f, 0.234 * f, 0.113 * f);
-  }
-  crown.setAttribute('color', new T.Float32BufferAttribute(shades, 3));
-  instances(
-    { geometry: crown, material: new T.MeshLambertMaterial({ vertexColors: true }) },
-    10800,
-    (i) => {
-      const cluster = Math.floor(i / 15),
-        angle = cluster * 2.4;
-      const r = 63 + (cluster % 80) * 3.4;
-      const x = r * Math.cos(angle) + random() * 15 - 7,
-        z = r * Math.sin(angle) + random() * 15 - 2;
-      tmp.position.set(x, height(x, z) - 0.025, z);
-      const f = 0.12 + random() ** 3 * 0.53;
-      tmp.scale.set(f, 0.65 * f, f * 0.72);
-    },
-    false,
-  );
   return group;
 }
 export async function valley(scene) {
@@ -397,9 +393,9 @@ export async function valley(scene) {
     craters = createCrater(land, original),
     height = craters.height,
     detail = scatter(height, boulder.scene, plant.scene);
-  const belt = scrubBelt(height);
-  const landing = landingScrub(height, belt, plant.scene, boulder.scene, original);
-  land.add(outposts(height), belt, landing.group);
+  const belt = scrubBelt();
+  const landing = landingScrub(height, belt, plant.scene, boulder.scene, original, craters.disturbed);
+  land.add(outposts(height), landing.group);
   scene.add(land, detail);
   sky.mapping = T.EquirectangularReflectionMapping;
   // Clamp the tiny solar disc before convolution. Direct sunlight is provided
