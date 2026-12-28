@@ -1,3 +1,5 @@
+import {createTelemetry} from './telemetry.js';
+import {presets, feedOptions, automatic, capacity, stationWarning} from './station.js';
 import { stepService } from './service-clock.js';
 import { airMach } from './airflow.js';
 import { createSound } from './audio.js';
@@ -106,7 +108,7 @@ function rebuildBarrel() {
   barrel.add(barrelBody);
   const length = state.barrel;
   const profile = B.barrelProfile(state.caliber, length);
-  barrelDetail(barrelBody, length, profile, state.caliber);
+  barrelDetail(barrelBody, length, profile, state.caliber,state.profile);
   muzzleLocal.set(0, 0, -0.6 - length - 0.18);
 }
 
@@ -175,6 +177,7 @@ specs.forEach((spec, id) => {
 });
 
 const state = {
+  profile:'taper',charge:100,feed:'semi',trigger:false,
   fastService: false,
   caliber: 60,
   barrel: 4,
@@ -230,6 +233,7 @@ function targetCenter(target) {
 }
 function selectTarget(id, keepView = false) {
   if (!targets[id]?.alive) return;
+  state.trigger=false;
   state.selected = id;
   state.queued = false;
   state.warned = '';
@@ -261,16 +265,41 @@ function rollWind() {
   B.setWind(2 + Math.random() * 16, Math.random() * Math.PI * 2);
   refreshDerived();
 }
+function syncFeed() {
+  const options=feedOptions(state.caliber);
+  if(!Object.hasOwn(options,state.feed))state.feed=Object.keys(options)[0];
+  $('feed').replaceChildren(...Object.entries(options).map(([key,label])=>new Option(label,key)));
+  $('feed').value=state.feed;
+  $('feed').disabled=Object.keys(options).length===1;
+  $('feed-name').textContent=automatic(state.feed)?options[state.feed]:'Magazine';
+  $('capacity-label').textContent=state.feed==='belt'?'Belt capacity':'Capacity';
+  $('magazine').max=capacity(state.feed);
+  state.magazine=Math.min(state.magazine,capacity(state.feed));
+  $('magazine').value=state.magazine;
+  $('magazine-value').textContent=state.magazine+' rounds';
+  state.rounds=Math.min(state.rounds,state.magazine);
+  $('ammo-fill').classList.toggle('dense',state.magazine>24);
+}
 function rebuildStats() {
-  state.build = B.deriveBuild(state.caliber, state.barrel, state.magazine, state.rounds);
+  state.build = B.deriveBuild(state.caliber,state.barrel,state.magazine,state.rounds,state.profile,state.charge);
+  const b=state.build;
+  state.charge=b.chargePct;
+  $('charge').max=b.maxCharge;
+  $('charge').value=state.charge;
+  $('charge-value').textContent=state.charge+'% / '+b.maxCharge+'% max';
+  const limit=state.mode==='focused'?b.effectiveRangeM:B.effectiveRange(state.caliber,state.barrel,state.mode,b.speedScale);
+  b.activeRange=limit;
+  $('live-stats').textContent=fmtRange(limit)+' max · '+Math.round(b.muzzleMs*B.modeOf(state.mode).velFrac)+' m/s · '+ (b.elevStalled?'OVERLOAD':(state.mode==='focused'?b.cooldownS:b.burstCooldownS).toFixed(2)+' s cycle');
+  $('live-stats').append(document.createElement('br'),(b.traverseAccelRad*180/Math.PI).toFixed(1)+'°/s² slew · '+(state.mode==='focused'?b.heatPerShot:b.burstHeatPerShot).toFixed(1)+' heat/shot');
   state.driveYaw = B.driveYaw(state.build.inertiaYaw);
   state.driveElev = state.build.elevationDrive;
-  effRing.scale.setScalar(Math.max(1, state.build.effectiveRangeM));
+  effRing.scale.setScalar(Math.max(1, state.build.activeRange));
   document.querySelector('#reload-preview').textContent =
     `Refill ${state.build.reloadS.toFixed(1)}s · more rounds, longer refill · new slots fill on reload`;
   refreshDerived();
 }
 function reload() {
+  state.trigger=false;
   if (state.reload > 0 || state.rounds === state.magazine) return;
   state.reload = B.magazineRefill(state.caliber, state.magazine);
   state.queued = false;
@@ -295,6 +324,14 @@ function requestFire() {
     announce('ELEVATION OVERLOAD · SHORTEN BARREL');
     return;
   }
+  if(!state.manual) refreshAim(0);
+  if(!state.manual && !state.aim){
+    state.manual=true;
+    state.manualYaw=state.yaw;
+    state.manualPitch=state.pitch;
+    state.fallback=true;
+    announce('MANUAL SHOT · TARGET OUT OF RANGE');
+  }
   state.queued = true;
 }
 
@@ -318,7 +355,7 @@ function refreshAim(dt) {
     state.aim = null;
     return;
   }
-  const key = `${state.selected}|${state.caliber}|${state.barrel}|${state.mode}`;
+  const key = `${state.selected}|${state.caliber}|${state.barrel}|${state.mode}|${state.charge}|${state.profile}`;
   if (key === state.aimKey && state.aim) return;
   if (state.aimAge > 0 && key === state.aimKey) return;
   state.aimKey = key;
@@ -335,7 +372,7 @@ function refreshAim(dt) {
       { x: tc.x, y: tc.y, z: tc.z },
       state.caliber,
       state.barrel,
-      state.mode,
+      state.mode,state.build.speedScale,
     );
     if (!s) break;
     sol = s;
@@ -345,7 +382,7 @@ function refreshAim(dt) {
   }
   state.aim = sol;
   if (!sol && state.outKey !== key) {
-    announce('TARGET OUT OF RANGE');
+
     state.outKey = key;
   }
   if (sol) state.outKey = '';
@@ -371,12 +408,13 @@ const _dir = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _upv = new THREE.Vector3();
 function fire() {
+  setWorkshop(false);
   const target = targets[state.selected];
   const mode = state.mode;
   const m = B.modeOf(mode);
   pivot.updateWorldMatrix(true, true);
   const origin = pivot.localToWorld(muzzleLocal.clone());
-  const v0Real = B.muzzleVelocity(state.barrel) * m.velFrac;
+  const v0Real = state.build.muzzleMs * m.velFrac;
   const launchPitch =
     (state.manual ? state.pitch : state.build.elevStalled ? state.pitch : state.aim.pitch) + state.build.sagRad;
   const launchYaw = state.manual ? state.yaw : state.aim.yaw;
@@ -434,11 +472,11 @@ function fire() {
   if (rig.mode !== 'aim') rig.setMode('aim');
   state.plotHold = state.impactHold = 0;
   range.fx.shoot(origin);
-  const shock = slide.fire(state.caliber, state.barrel, mode, speed / v0Real);
+  const shock = slide.fire(state.caliber, state.barrel, mode, state.build.speedScale * speed / v0Real);
   blasts.muzzle(origin, boreDir, shock);
   state.fastService = false;
   sound.shot(state.caliber);
-  ejectCase(origin, boreDir, state.caliber);
+  if(state.caliber<=80) ejectCase(state.caliber);
   state.rounds--;
   state.cycle = mode === 'focused' ? state.build.cooldownS : state.build.burstCooldownS;
   state.temp = Math.min(
@@ -451,7 +489,9 @@ function fire() {
     state.warned = 'overload';
   }
   state.queued = false;
-  if (state.rounds === 0) announce('MAGAZINE EMPTY · PRESS R');
+  if(!state.rounds || state.temp>=B.PHYS.HEAT_LOCK) state.trigger=false;
+  if(state.fallback){state.manual=false;state.fallback=false;}
+  if (state.rounds === 0) announce('EMPTY · PRESS R');
   state.followDelay = 0.55;
   const tVac = (_dir.y + Math.sqrt(_dir.y ** 2 + 2 * 9.81 * origin.y)) / 9.81;
   latest.vacRange = Math.round(Math.hypot(_dir.x, _dir.z) * tVac);
@@ -459,19 +499,20 @@ function fire() {
   rebuildStats();
   refreshUI();
 }
-function ejectCase(origin, barrelDir, caliberMM) {
-  const r = caliberMM / 2000;
-  const mesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(r * 1.04, r * 0.97, r * 3.4, 16),
-    new THREE.MeshStandardMaterial({ color: '#b8894a', metalness: 0.85, roughness: 0.35 }),
+// Light mounts discharge an empty case through a side chute. Larger mounts
+// represent separate loading and have no external cartridge animation.
+function ejectCase(caliberMM) {
+  const r=caliberMM/2000;
+  const section=[[0,-3],[1.24,-3],[1.24,-2.85],[1.1,-2.8],[1.1,-2.65],[1.21,-2.56],[1.15,2.2],[1.04,2.5],[1.04,3],[.96,3],[.96,2.5],[1.08,2.2],[1.12,-2.45],[0,-2.45]];
+  const mesh=new THREE.Mesh(
+    new THREE.LatheGeometry(section.map(([x,y])=>new THREE.Vector2(x*r,y*r)),32),
+    new THREE.MeshStandardMaterial({color:'#9c703d',metalness:.78,roughness:.47})
   );
-  mesh.position.copy(origin).addScaledVector(barrelDir, -0.5);
-  mesh.castShadow = true;
+  mesh.position.copy(azimuth.localToWorld(new THREE.Vector3(caliberMM<50?-1.02:-1.58,1,.52)));
+  mesh.rotation.z=1.1;
+  mesh.castShadow=true;
   scene.add(mesh);
-  const vel = barrelDir.clone().multiplyScalar(-(2.5 + Math.random() * 2));
-  vel.y += 2.2 + Math.random() * 1.5;
-  vel.x += (Math.random() - 0.5) * 1.2;
-  vel.z += (Math.random() - 0.5) * 1.2;
+  const vel=new THREE.Vector3(-3,1.6+Math.random(),.7+Math.random()).applyQuaternion(azimuth.quaternion);
   state.cases.push({
     mesh,
     vel,
@@ -551,6 +592,7 @@ function clearTrail() {
 }
 function overview(seconds = 0) {
   if (state.trailPts.length < 2) return;
+  setWorkshop(false);
   rig.setMode('plot');
   rig.setPlot(state.trailPts);
   state.plotHold = seconds;
@@ -602,7 +644,7 @@ function finishShot(shot) {
     state.impactHold = 3.65;
     const pos = shot.points.at(-1);
     const vel = new THREE.Vector3(shot.vel.x, shot.vel.y, shot.vel.z);
-    if (rig.mode !== 'map') rig.setMode('impact', { pos, vel });
+    if (rig.mode !== 'map' && workshop.hidden) rig.setMode('impact', { pos, vel });
     blasts.impact(pos, range.height(pos.x, pos.z));
     sound.hit();
   }
@@ -619,6 +661,7 @@ function removeShot(index) {
   state.shots.splice(index, 1);
 }
 function reset() {
+  state.trigger=false;
   targets.forEach((target) => {
     target.hp = target.maxHp;
     target.alive = true;
@@ -749,7 +792,19 @@ function refreshWindHud() {
   document.querySelector('#wind-arrow').style.transform = `rotate(${screenDeg - 90}deg)`;
   document.querySelector('#wind-speed').textContent = `${speed.toFixed(1)} m/s`;
 }
+const updateTelemetry=createTelemetry();
+let lastAlert;
 function refreshStatus() {
+  updateTelemetry(state,targets,rig.mode,!workshop.hidden);
+  const issue=rig.mode==='aim'&&targets[state.selected].alive?stationWarning(state,B.PHYS.HEAT_LOCK,B.PHYS.REC_OVERLOAD):null;
+  if(lastAlert!==issue?.[0]){
+    lastAlert=issue?.[0];
+    $('alert').hidden=!issue;
+    if(issue){
+      $('alert').firstElementChild.textContent=issue[0];
+      $('alert').lastElementChild.textContent=issue[1];
+    }
+  }
   refreshWindHud();
   document.querySelector('#score').textContent = state.score;
   document.querySelector('#hit-count').textContent = state.hits;
@@ -789,17 +844,15 @@ function refreshStatus() {
                   : state.manual
                     ? 'Manual aim'
                     : 'Ready to fire';
-  $('fire').disabled = state.reload > 0 || state.paused || state.queued || state.temp >= B.PHYS.HEAT_LOCK;
+  $('fire').disabled = state.reload > 0 || state.paused || (!empty && (state.temp >= B.PHYS.HEAT_LOCK || (state.build.elevStalled && !state.manual)));
   $('fire').querySelector('strong').textContent = empty
     ? 'Reset'
     : !state.rounds
       ? 'Reload'
-      : unavailable
-        ? 'Setup'
-        : 'Fire';
+      : state.build.elevStalled&&!state.manual ? 'Locked' : 'Fire';
 
   $('shot-type').textContent = state.mode;
-  $('home').classList.toggle('active', rig.mode !== 'map');
+  $('home').classList.toggle('active', rig.mode !== 'map' && workshop.hidden);
   $('map-btn').classList.toggle('active', rig.mode === 'map');
   const cinematic = ['impact', 'plot', 'follow'].includes(rig.mode);
   wrap.classList.toggle('cinematic', cinematic);
@@ -912,6 +965,7 @@ function enterMap() {
   rig.setMode('map', { center, extent });
 }
 function toggleMap() {
+  setWorkshop(false);
   if (rig.mode === 'map') rig.setMode('aim');
   else enterMap();
 }
@@ -958,32 +1012,54 @@ canvas.addEventListener(
   { passive: false },
 );
 document.querySelector('#reset-btn').addEventListener('click', reset);
-document.querySelectorAll('.mode').forEach((button) =>
-  button.addEventListener('click', () => {
-    state.mode = button.dataset.mode;
-    document.querySelectorAll('.mode').forEach((item) => item.classList.toggle('active', item === button));
-    state.aimKey = '';
-  }),
-);
-for (const [id, output, suffix, key] of [
-  ['caliber', 'caliber-value', ' mm', 'caliber'],
-  ['barrel', 'barrel-value', ' m', 'barrel'],
-  ['magazine', 'magazine-value', ' rounds', 'magazine'],
-]) {
-  document.querySelector(`#${id}`).addEventListener('input', (event) => {
-    state[key] = Number(event.target.value);
-    document.querySelector(`#${output}`).textContent =
-      `${key === 'barrel' ? state[key].toFixed(1) : state[key]}${suffix}`;
-    if (key === 'magazine') state.rounds = Math.min(state.rounds, state.magazine);
-    if (key !== 'magazine') {
-      state.queued = false;
-      state.warned = '';
-      rebuildBarrel();
-    }
-    state.aimKey = '';
-    rebuildStats();
-    refreshUI();
-  });
+function modifyBuild(geometry=true){
+  state.trigger=state.queued=state.manual=state.fallback=false;
+  state.warned=state.aimKey=state.outKey='';
+  state.aim=null;
+  if(geometry) rebuildBarrel();
+  rebuildStats();
+  refreshAim(0);
+  refreshUI();
+}
+function fit(bore,length,feed){
+  state.caliber=bore;
+  state.barrel=length;
+  state.feed=feed;
+  $('caliber').value=bore;
+  $('caliber-value').textContent=bore+' mm';
+  $('barrel').value=length;
+  $('barrel-value').textContent=length.toFixed(1)+' m';
+  syncFeed();
+  modifyBuild();
+}
+for(const [i,preset] of presets.entries())$('loadout').add(new Option(preset.name,String(i)));
+$('loadout').onchange=()=>{
+  if(!$('loadout').value)return;
+  const preset=presets[+$('loadout').value];
+  fit(preset.bore,preset.length,preset.feed);
+};
+$('profile').onchange=()=>{state.profile=$('profile').value;modifyBuild()};
+$('charge').oninput=()=>{state.charge=+$('charge').value;modifyBuild(false)};
+$('feed').onchange=()=>{
+  $('loadout').value='';
+  state.feed=$('feed').value;
+  syncFeed();
+  modifyBuild(false);
+};
+document.querySelectorAll('.mode').forEach((button)=>button.onclick=()=>{
+  state.mode=button.dataset.mode;
+  document.querySelectorAll('.mode').forEach(item=>item.classList.toggle('active',item===button));
+  modifyBuild(false);
+});
+for(const key of ['caliber','barrel','magazine']){
+  $(key).oninput=()=>{
+    state[key]=+$(key).value;
+    if(key==='magazine'){syncFeed();modifyBuild(false);return;}
+    $('loadout').value='';
+    $(key+'-value').textContent=key==='barrel'?state.barrel.toFixed(1)+' m':state.caliber+' mm';
+    if(key==='caliber')syncFeed();
+    modifyBuild();
+  };
 }
 function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen();
@@ -991,17 +1067,37 @@ function toggleFullscreen() {
 }
 document.querySelector('#fullscreen-btn').addEventListener('click', toggleFullscreen);
 document.querySelector('#map-btn').addEventListener('click', toggleMap);
-for (const btn of document.querySelectorAll('[data-bore]'))
-  btn.onclick = () => {
-    if (btn.dataset.length) {
-      $('barrel').value = btn.dataset.length;
-      $('barrel').dispatchEvent(new Event('input'));
-    }
-    $('caliber').value = btn.dataset.bore;
-    $('caliber').dispatchEvent(new Event('input'));
-  };
+for (const btn of document.querySelectorAll('[data-bore]')) btn.onclick=()=>{
+  $('loadout').value='';
+  const bore=+btn.dataset.bore;
+  fit(bore,Number(btn.dataset.length)||state.barrel,bore<50?'belt':'semi');
+};
+const workshop = $('workshop');
+const workshopButtons = document.querySelectorAll('[data-workshop]');
+function setWorkshop(open) {
+  if (open === !workshop.hidden) return;
+  if (open) {
+    state.trigger=state.queued=false;
+    state.followDelay = state.plotHold = state.impactHold = 0;
+    if (rig.mode !== 'aim') rig.setMode('aim');
+  }
+  const restore = !open && workshop.contains(document.activeElement);
+  workshop.hidden = !open;
+  wrap.classList.toggle('editing',open);
+  for (const button of workshopButtons) {
+    button.classList.toggle('active',open);
+    button.setAttribute('aria-expanded',String(open));
+  }
+  if (restore) workshopButtons[0].focus({preventScroll:true});
+  resize();
+  updateCamera(0);
+  refreshStatus();
+}
+for (const button of workshopButtons) button.onclick=()=>setWorkshop(workshop.hidden);
+workshop.querySelector('.close').onclick=()=>setWorkshop(false);
 const layKeys = {};
 $('home').onclick = () => {
+  setWorkshop(false);
   state.followDelay = 0;
   rig.setMode('aim');
 };
@@ -1022,23 +1118,41 @@ $('cool').onclick = () => {
 $('pause').onclick = togglePause;
 $('reload').onclick = $('refill').onclick = () =>
   state.rounds === state.magazine ? announce('MAGAZINE FULL') : reload();
-$('fire').onclick = () => {
+function pressFire() {
   if (state.paused) return;
   if (!targets[state.selected].alive) return reset();
-  if (!state.manual && !state.aim && state.outKey) return $('workshop').showModal();
+
   if (rig.mode === 'map') rig.setMode('aim');
+  if(state.queued)return;
   requestFire();
+  state.trigger=automatic(state.feed)&&state.queued;
+}
+function releaseTrigger(){
+  state.trigger=false;
+}
+$('fire').onpointerdown=(e)=>{
+  if(e.button!==0||!e.isPrimary)return;
+  $('fire').setPointerCapture(e.pointerId);
+  pressFire();
 };
+$('fire').onclick=e=>{if(!e.detail){pressFire();releaseTrigger()}};
+for(const name of ['pointerup','pointercancel','lostpointercapture'])$('fire').addEventListener(name,releaseTrigger);
 window.addEventListener('keyup', (e) => {
+  if(e.code==='Space')releaseTrigger();
   layKeys[e.code] = false;
 });
 window.addEventListener('blur', () => {
+  releaseTrigger();state.queued=false;
   for (const key in layKeys) layKeys[key] = false;
   orbitDrag = null;
 });
 window.addEventListener('keydown', (event) => {
   if (document.querySelector('dialog[open]')) return;
   const key = event.code;
+  if (!workshop.hidden) {
+    if (key==='Escape') return setWorkshop(false);
+    if (key==='Tab' || (key!=='Space' && workshop.contains(event.target))) return;
+  }
   if (key === 'Tab' && event.shiftKey) return;
   if (['Space', 'Tab'].includes(key)) event.preventDefault();
   if (event.repeat) return;
@@ -1052,7 +1166,7 @@ window.addEventListener('keydown', (event) => {
     layKeys[key] = true;
   }
   const action = {
-    Space: $('fire').onclick,
+    Space: pressFire,
     Tab: nextTarget,
     KeyR: reload,
     KeyF: toggleFullscreen,
@@ -1086,6 +1200,7 @@ function updateCamera(dt) {
   }
 }
 function togglePause() {
+  releaseTrigger();
   state.paused = !state.paused;
   sound.pause(state.paused);
   $('pause').innerHTML = icon(state.paused ? 'play' : 'pause');
@@ -1112,13 +1227,14 @@ function update(dt) {
   barrel.position.z = slide.step(dt);
   if (!state.manual) refreshAim(dt);
   const target = targets[state.selected];
+  if(state.trigger && !state.queued && state.cycle===0 && !state.reload && state.rounds && state.temp<B.PHYS.HEAT_LOCK) requestFire();
   const desiredYaw = state.manual ? state.manualYaw : state.aim?.yaw;
   const desiredPitch = state.manual ? state.manualPitch : state.aim?.pitch;
   if ((state.manual || (target?.alive && state.aim)) && desiredYaw !== undefined) {
     const errYaw = wrapPi(desiredYaw - state.yaw);
     const errPitch = desiredPitch - state.pitch;
     const yawCtl = slewAxis(errYaw, state.yawVel, state.driveYaw, 0, dt);
-    const gravity = B.gravityMoment(state.barrel, state.caliber, state.pitch);
+    const gravity = B.gravityMoment(state.barrel, state.caliber, state.pitch)*state.build.gravityScale;
     const pitchCtl = slewAxis(errPitch, state.pitchVel, state.driveElev, gravity, dt);
     state.yawVel = yawCtl.vel;
     state.yaw += state.yawVel * dt;
@@ -1193,7 +1309,7 @@ function update(dt) {
     if (layKeys.KeyS) state.manualPitch = Math.max(-0.05, state.manualPitch - state.driveElev.omegaMax * dt);
   }
   updateCases(dt);
-  if (state.followDelay > 0) {
+  if (state.followDelay > 0 && !state.trigger) {
     state.followDelay -= dt;
     if (state.followDelay <= 0 && state.shots.includes(latest) && rig.mode === 'aim') rig.setMode('follow');
   }
@@ -1222,25 +1338,34 @@ function update(dt) {
   refreshStatus();
 }
 function resize() {
-  const width = wrap.clientWidth,
-    height = wrap.clientHeight;
+  const width = canvas.clientWidth,
+    height = canvas.clientHeight;
   if (
-    resize.platform !== variant ||
+    resize.editing !== !workshop.hidden ||
+    resize.platform !== variant || (!workshop.hidden && resize.tube !== state.barrel) ||
     resize.w !== width ||
     resize.h !== height ||
     resize.ratio !== renderer.getPixelRatio() ||
     canvas.width !== Math.floor(width * renderer.getPixelRatio()) ||
     canvas.height !== Math.floor(height * renderer.getPixelRatio())
   ) {
-    resize.platform = variant;
+    resize.editing = !workshop.hidden;
+    resize.platform = variant; resize.tube = state.barrel;
     resize.w = width;
     resize.h = height;
     resize.ratio = renderer.getPixelRatio();
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    const distance = Math.max(1.17, 1.18 / camera.aspect) * (variant === 'Atlas' ? 1.12 : 1);
+    const distance = (variant === 'Atlas' ? 1.12 : 1) * (workshop.hidden
+      ? Math.max(1.17, 1.18 / camera.aspect)
+      : Math.max(.86, 1.11 / camera.aspect));
     aimPos.set(-5.17 * distance, 1.45 + 0.78 * distance, 5.5 + 6.45 * distance);
     aimLook.set(0, 1.83, 5.5);
+    if(!workshop.hidden) {
+      const scale=distance*(1+Math.max(0,state.barrel-4)*.099);
+      aimPos.set(-7.7*scale, 1.7+2.32*scale, 5.5+4.5*scale);
+      aimLook.set(0,1.65,4.55-Math.max(0,state.barrel-4)*.36);
+    }
     rig.setAimView(aimPos, aimLook);
     range.resize(width, height);
     camera.updateProjectionMatrix();
@@ -1309,6 +1434,7 @@ window.render_game_to_text = () =>
     cooldown: Number(state.cycle.toFixed(2)),
     reload: Number(state.reload.toFixed(2)),
     heat: Number(state.temp.toFixed(1)),
+    profile:state.profile,charge:state.charge,feed:state.feed,trigger:state.trigger,
     serviceRate: state.fastService ? 60 : 1,
     queued: state.queued,
     wind: {
@@ -1354,6 +1480,7 @@ function frame(now) {
   render();
   requestAnimationFrame(frame);
 }
+syncFeed();
 rebuildStats();
 rollWind();
 refreshUI();
