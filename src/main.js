@@ -287,8 +287,14 @@ function rebuildStats() {
   $('charge-value').textContent=state.charge+'% / '+b.maxCharge+'% max';
   const limit=state.mode==='focused'?b.effectiveRangeM:B.effectiveRange(state.caliber,state.barrel,state.mode,b.speedScale);
   b.activeRange=limit;
-  $('live-stats').textContent=fmtRange(limit)+' max · '+Math.round(b.muzzleMs*B.modeOf(state.mode).velFrac)+' m/s · '+ (b.elevStalled?'OVERLOAD':(state.mode==='focused'?b.cooldownS:b.burstCooldownS).toFixed(2)+' s cycle');
-  $('live-stats').append(document.createElement('br'),(b.traverseAccelRad*180/Math.PI).toFixed(1)+'°/s² slew · '+(state.mode==='focused'?b.heatPerShot:b.burstHeatPerShot).toFixed(1)+' heat/shot');
+  b.activeCycle = state.mode==='focused'?b.cooldownS:b.burstCooldownS;
+  b.activeHeat = state.mode==='focused'?b.heatPerShot:b.burstHeatPerShot;
+  b.activeRate = Math.min(60/b.activeCycle, 60*b.coolRate/b.activeHeat);
+  b.activeVelocity = b.muzzleMs*B.modeOf(state.mode).velFrac;
+  b.activeMass = b.projectileKg*B.modeOf(state.mode).massFrac;
+  b.recoilRatio = B.recoilRatio(state.caliber, state.barrel, state.mode)/b.speedScale;
+  $('live-stats').textContent=fmtRange(limit)+' max · '+Math.round(b.activeVelocity)+' m/s · '+ (b.elevStalled?'OVERLOAD':b.activeCycle.toFixed(2)+' s cycle');
+  $('live-stats').append(document.createElement('br'),(b.traverseAccelRad*180/Math.PI).toFixed(1)+'°/s² slew · '+b.activeHeat.toFixed(1)+' heat/shot');
   state.driveYaw = B.driveYaw(state.build.inertiaYaw);
   state.driveElev = state.build.elevationDrive;
   effRing.scale.setScalar(Math.max(1, state.build.activeRange));
@@ -726,21 +732,21 @@ function refreshDerived() {
   const b = state.build;
   const windDeg = Math.round(((B.windHeading() * 180) / Math.PI + 360) % 360);
   const rows = [
-    ['PROJECTILE', fmtKg(b.projectileKg)],
-    ['ROUND', fmtKg(b.roundKg)],
-    ['MUZZLE VELOCITY', `${Math.round(b.muzzleMs)} m/s`],
-    ['MUZZLE ENERGY', fmtEnergy(b.muzzleKJ)],
-    ['RECOIL IMPULSE', `${b.impulseKNs.toFixed(1)} kN·s`],
-    ['RECOIL MARGIN', `${Math.round(b.recoilMarginPct)}%`],
+    ['PROJECTILE', fmtKg(b.activeMass)],
+    ['ROUND', fmtKg(B.roundMass(state.caliber,state.mode))],
+    ['MUZZLE VELOCITY', `${Math.round(b.activeVelocity)} m/s`],
+    ['MUZZLE ENERGY', fmtEnergy(.0005*b.activeMass*b.activeVelocity**2)],
+    ['RECOIL IMPULSE', `${(B.recoilImpulse(state.caliber,state.barrel,state.mode)*b.speedScale/1000).toFixed(1)} kN·s`],
+    ['RECOIL MARGIN', `${Math.round(100*(b.recoilRatio-1))}%`],
     ['BARREL MASS', fmtKg(b.barrelKg)],
     ['TURRET MASS', `${b.turretT.toFixed(1)} t`],
     ['INERTIA', `${Math.round(b.inertiaYaw / 1000)}k kg·m²`],
     ['TRAVERSE ACCEL', `${Math.round(b.traverseAccelRad * 57.2958)}°/s²`],
     ['MAX TRAVERSE', `${Math.round(b.maxTraverseRad * 57.2958)}°/s`],
     ['ELEVATION', b.elevStalled ? 'OVERLOAD' : 'OK'],
-    ['SHOT CYCLE', `${b.cooldownS.toFixed(2)} s`],
-    ['SUSTAINED ROF', `${b.sustainedRof < 10 ? b.sustainedRof.toFixed(1) : Math.round(b.sustainedRof)} rpm`],
-    ['EFFECTIVE RANGE', fmtRange(b.effectiveRangeM)],
+    ['SHOT CYCLE', `${b.activeCycle.toFixed(2)} s`],
+    ['SUSTAINED ROF', `${b.activeRate < 10 ? b.activeRate.toFixed(1) : Math.round(b.activeRate)} rpm`],
+    ['EFFECTIVE RANGE', fmtRange(b.activeRange)],
     ['BARREL SAG', `${(b.sagM * 1000).toFixed(0)} mm`],
     ['WIND', `${B.windSpeed().toFixed(1)} m/s @ ${windDeg}°`],
   ];
@@ -1467,15 +1473,15 @@ window.render_game_to_text = () =>
     })),
     report: state.report,
     derived: {
-      projectileKg: Number(state.build.projectileKg.toFixed(2)),
-      muzzleMs: Math.round(state.build.muzzleMs),
-      cooldownS: Number(state.build.cooldownS.toFixed(2)),
+      projectileKg: Number(state.build.activeMass.toFixed(2)),
+      muzzleMs: Math.round(state.build.activeVelocity),
+      cooldownS: Number(state.build.activeCycle.toFixed(2)),
       reloadS: Number(state.build.reloadS.toFixed(2)),
-      sustainedRof: Number(state.build.sustainedRof.toFixed(1)),
+      sustainedRof: Number(state.build.activeRate.toFixed(1)),
       recoilRatio: Number(state.build.recoilRatio.toFixed(2)),
       elevStalled: state.build.elevStalled,
       temp: Number(state.temp.toFixed(1)),
-      effectiveRangeM: Math.round(state.build.effectiveRangeM),
+      effectiveRangeM: Math.round(state.build.activeRange),
     },
     debris: state.debris.map(({ body }) => {
       const p = body.translation();
