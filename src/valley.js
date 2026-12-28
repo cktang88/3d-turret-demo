@@ -117,9 +117,11 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
       float side=abs(mod(access+sin(p.y*.0017)*83.+950.,1900.)-950.);
       float width=min(min(min(road,branch),crossRoad),min(abs(access),min(side,link)));
       float border=clamp(fwidth(width),.75,16.);
-      float weight=(1.-smoothstep(5.-border,6.+border,width))*smoothstep(.8,.987,slope);
+      // Fade the basin tracks into scree before the steep escarpments.
+      float grade=smoothstep(.966,.995,slope)*(1.-smoothstep(32.,110.,coord.y));
+      float weight=(1.-smoothstep(5.-border,6.+border,width))*grade;
       float apron=1.-smoothstep(-4.,4.,pad+fine.r*6.);
-      float gravel=1.-smoothstep(6.,15.+border,width);
+      float gravel=(1.-smoothstep(6.,15.+border,width))*grade;
       // Discontinuous vegetation patches with a soft fade to avoid sparkling at altitude.
       vec2 tile=p/6.;
       vec2 cell=floor(tile);
@@ -128,7 +130,7 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
       float scrub=(1.-smoothstep(.045,.17,spot))*smoothstep(.24,.79,scatter.x+mottling.g-.19);
       diffuseColor.rgb*=1.-scrub*.81*smoothstep(40.,120.,d)*(1.-smoothstep(1300.,3100.,d));
       vec3 dust=vec3(.65,.51,.36)*(.79+fine.x);
-      diffuseColor.rgb=mix(diffuseColor.rgb,dust,(.34*gravel+.62*weight)*(1.-smoothstep(.14,.35,1.-slope)));
+      diffuseColor.rgb=mix(diffuseColor.rgb,dust,.34*gravel+.62*weight);
       diffuseColor.rgb=mix(diffuseColor.rgb,dust*.79,apron*.88);
       diffuseColor.rgb*=1.-.34*(1.-smoothstep(.2,.65+border,abs(width-1.3)))*weight;
       diffuseColor.rgb*=1.-.22*(1.-smoothstep(.4,1.5+border,abs(width-6.)))*gravel;
