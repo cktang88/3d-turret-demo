@@ -41,3 +41,13 @@ test('local breach preserves the far wall and attributes', () => {
     assert.ok(a.array.every(Number.isFinite));
   }
 });
+
+test('stopped impacts dent the near wall and leave a solid floor in the dent', () => {
+  const { cast, dir } = walls(),
+    hit = cast();
+  breach(hit.target, hit.point, dir, 0.3, false, true);
+  const next = cast();
+  assert.ok(next);
+  const depth = next.point.distanceTo(hit.point);
+  assert.ok(depth > 0.01 && depth < 0.2);
+});

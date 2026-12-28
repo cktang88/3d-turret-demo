@@ -192,8 +192,8 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
       float grit=clamp(closeGround.g*3.2+fine.r*.46,.0,1.);
       vec3 fresh=mix(vec3(.39,.31,.25),vec3(.76,.69,.57),grit);
       // A broken, pale horizon in deeper cuts. Keep the gravel detail.
-      float layer=smoothstep(.19,.82,-coord.y+.16*sin(p.x*.037+p.y*.014)+.09*cos(p.y*.052)+.11*(grit-.5));
-      diffuseColor.rgb*=mix(vec3(1.),mix(fresh,vec3(1.08,1.51,1.84),layer),exposed);
+      float carbonateBand=smoothstep(.19,.82,-coord.y+.16*sin(p.x*.037+p.y*.014)+.09*cos(p.y*.052)+.11*(grit-.5));
+      diffuseColor.rgb*=mix(vec3(1.),mix(fresh,vec3(1.08,1.51,1.84),carbonateBand),exposed);
       diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.55,.46,.39),vec3(1.12,1.06,.93),grit),rubble);
       // Match the contact shadow to the chamfered foundation of each mount.
       vec2 padXZ=abs(coord.xz-vec2(0.,5.5));

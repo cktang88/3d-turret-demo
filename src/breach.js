@@ -96,25 +96,64 @@ function clipMesh(mesh, entry, axis, length, radius, through, seed, dent) {
       face(tri);
       continue;
     }
-    const scraps=[];
-    const ring = split(tri, outer, poly=>scraps.push(poly));
-    if (!ring.length){ face(tri); continue; }
-    for(const poly of scraps)face(poly);
+    const scraps = [];
+    const ring = split(tri, outer, (poly) => scraps.push(poly));
+    if (!ring.length) {
+      face(tri);
+      continue;
+    }
+    for (const poly of scraps) face(poly);
     changed = true;
-    const hole = split(ring, planes, (p) => face(p, 0.23 + 0.21 * Math.abs(Math.sin(p[0][0] * 13 + p[0][1] * 9))));
-      const inset = (v) => {
-        const q = v.slice(),
-          depth = Math.min(0.24, radius * 0.32) * (0.75 + 0.25 * Math.sin(v[0] * 29 + v[1] * 31));
-        for (let j = 0; j < 3; j++) q[j] -= depth * v[j + 3];
+    const hole = split(ring, planes, (p) => {
+      // Scorch fades outward. Offset the paint only on the inside of the
+      // cut so an intact panel can share a long triangle with the opening.
+      const shaded = p.map((v) => {
+        const q = v.slice();
+        const edge = Math.max(...planes.slice(2).map((n) => distance(n, v)));
+        const tone = 0.21 + 0.79 * T.MathUtils.smoothstep(edge, 0, radius * 0.38);
+        for (let j = 8; j < 11; j++) q[j] *= tone;
         return q;
-      };
-    if(dent)face(hole.map(inset),.1);
+      });
+      face(shaded);
+    });
+    const inset = (v) => {
+      const q = v.slice(),
+        depth = Math.min(0.24, radius * 0.32) * (0.75 + 0.25 * Math.sin(v[0] * 29 + v[1] * 31));
+      for (let j = 0; j < 3; j++) q[j] -= depth * v[j + 3];
+      return q;
+    };
+    if (dent) face(hole.map(inset), 0.1);
     // Turn the cut edge inward to reveal thickness. Leave the centre open.
     for (let k = 0; k < hole.length; k++) {
       const a = hole[k],
         b = hole[(k + 1) % hole.length];
       if (!planes.slice(2).some((p) => Math.abs(distance(p, a)) + Math.abs(distance(p, b)) < 1e-5)) continue;
-      face([a, b, inset(b), inset(a)], 0.57);
+      face([a, b, inset(b), inset(a)], 0.53);
+      if (dent) continue;
+      // A torn edge is made of short folded tabs, with a lighter exposed
+      // cross section. All of these fragments belong to the original mesh.
+      const span = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      const pieces = Math.min(16, Math.ceil(span / (radius * 0.105)));
+      if (span < radius * 0.045) continue;
+      const mix = (t) => a.map((v, j) => v + (b[j] - v) * t);
+      const tab = (v, i) => {
+        const edge = new T.Vector3().fromArray(v).sub(start);
+        edge.addScaledVector(dir, -edge.dot(dir)).normalize();
+        const teeth = Math.sin(seed + v[0] * 43 + v[1] * 39 + v[2] * 28 + i);
+        const length = radius * (0.105 + 0.092 * teeth);
+        const fold = radius * (0.045 + 0.14 * Math.cos(7 * teeth + seed));
+        const q = v.slice();
+        for (let j = 0; j < 3; j++) q[j] += v[j + 3] * fold - edge.getComponent(j) * length;
+        return q;
+      };
+      for (let j = 0; j < pieces; j++) {
+        const l = mix(j / pieces),
+          r = mix((j + 1) / pieces);
+        const u = tab(l, j),
+          v = tab(r, j + 1);
+        face([l, r, v, u], 0.58 + 0.42 * Math.sin(seed + j));
+        face([u, v, inset(v), inset(u)], 1.52);
+      }
     }
   }
   if (!changed) return;
@@ -138,7 +177,7 @@ function clipMesh(mesh, entry, axis, length, radius, through, seed, dent) {
 
 // Read the far surface before removing it, so exit dust starts at the wall.
 // The length and flare are visual parameters for these fictional targets.
-export function breach(target, entry, velocity, radius, through, dent=false) {
+export function breach(target, entry, velocity, radius, through, dent = false) {
   const axis = velocity.clone().normalize();
   const reach = target.bounds.getSize(new T.Vector3()).length() + 1;
   const length = through ? reach : Math.min(reach, radius * 1.4);
@@ -159,7 +198,8 @@ export function breach(target, entry, velocity, radius, through, dent=false) {
         exit ? length - ray.ray.origin.distanceTo(exit) + radius : length,
         radius,
         through,
-        seed,dent,
+        seed,
+        dent,
       );
   });
   return exit ?? null;

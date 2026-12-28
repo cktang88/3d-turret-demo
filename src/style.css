@@ -1172,5 +1172,16 @@ select {
   text-transform: uppercase;
   padding: 0 10px;
 }
-#damage-review:not([hidden]) {display:flex;gap:6px;padding:10px 0;flex-wrap:wrap}
-#damage-review button {flex:auto;min-height:36px;padding:6px 10px;text-transform:uppercase;font:13px var(--mono)}
+#damage-review:not([hidden]) {
+  display: flex;
+  gap: 6px;
+  padding: 10px 0;
+  flex-wrap: wrap;
+}
+#damage-review button {
+  flex: auto;
+  min-height: 36px;
+  padding: 6px 10px;
+  text-transform: uppercase;
+  font: 13px var(--mono);
+}

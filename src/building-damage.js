@@ -110,7 +110,7 @@ export function damageBuilding(target, localPoint, severity, destroyed) {
     const rotation = mesh.quaternion.clone();
     const toppling = section.face === 'east' || section.face === 'west';
     const dir = section.face === 'west' || section.face === 'north' ? -1 : 1;
-    const amount = drop ? 1 : loss;
+    const amount = drop ? 1 : loss * loss * 0.68;
     const fall = (noise(i + 5) > 0.52 ? -1 : 1) * dir * amount;
     const isSlab = roof || size.y < 0.9;
     const angle = isSlab ? 0.24 + 0.24 * noise(i + 3) : 1.14 + 0.36 * noise(i + 7);
@@ -136,8 +136,8 @@ export function damageBuilding(target, localPoint, severity, destroyed) {
     } else {
       // A damaged bay bends toward the hit until its remaining supports fail.
       pivot.copy(center).sub(localPoint).setY(0).normalize();
-      end.addScaledVector(pivot, loss * 0.75);
-      end.y -= Math.min(0.36 * size.y + 0.5, center.y * 0.52) * loss;
+      end.addScaledVector(pivot, amount * 0.58);
+      end.y -= Math.min(0.36 * size.y + 0.5, center.y * 0.52) * amount;
     }
     const width = clamp(Math.max(size.x, size.z) * 0.84, 1.3, 5.8);
     const delay = destroyed
@@ -187,5 +187,6 @@ export function updateBuilding(target, dt) {
     state.active.delete(section);
   }
   group.updateMatrixWorld(true);
+  target.bounds?.setFromObject(group);
   return dust;
 }

@@ -78,8 +78,8 @@ function burn(mesh, inverse, hit, severity, destroyed) {
   for (let i = 0; i < position.count; i++) {
     point.fromBufferAttribute(position, i).applyMatrix4(world);
     const near = 1 - T.MathUtils.smoothstep(point.distanceTo(hit), 0, radius);
-    const char = destroyed ? 0.16 + 0.09 * Math.sin(point.x * 5 + point.y * 4) : 1;
-    const dark = (1 - near * 0.88) * char;
+    const char = destroyed ? 0.56 + 0.19 * Math.sin(point.x * 2 + point.y * 4) : 1;
+    const dark = (1 - near * 0.75) * char;
     color.setXYZ(i, color.getX(i) * dark, color.getY(i) * dark, color.getZ(i) * dark);
   }
   color.needsUpdate = true;
@@ -131,9 +131,7 @@ export function damageVehicle(target, localPoint, severity, destroyed) {
     const sameSide = Math.sign(center.z) === side;
     const loose =
       destroyed &&
-      (node.name === 'hatch' ||
-        (sameSide && node.name === 'track') ||
-        Math.random() < (sameSide ? 0.62 : 0.23));
+      (node.name === 'hatch' || (sameSide && node.name === 'track') || Math.random() < (sameSide ? 0.45 : 0.11));
     if (loose || (index < 1 + Math.floor(severity * 6) && distance < 0.69 + severity * 1.7))
       drop(root, node, center, severity);
   }

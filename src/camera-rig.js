@@ -141,10 +141,19 @@ export function createCameraRig(camera) {
       offset
         .copy(heading)
         .negate()
-        .applyAxisAngle(up, rig.inspection?.breach?.13:rig.inspection?.target ? 0.53 : 0.87 + 0.17 * pullback);
-      offset.y = rig.inspection?.breach?.15:rig.inspection?.target ? 0.29 : rig.inspection ? 0.75 : 0.41 + 0.04 * pullback;
+        .applyAxisAngle(
+          up,
+          rig.inspection?.breach ? 0.13 : rig.inspection?.target ? 0.53 : 0.87 + 0.17 * pullback,
+        );
+      offset.y = rig.inspection?.breach
+        ? 0.15
+        : rig.inspection?.target
+          ? 0.29
+          : rig.inspection
+            ? 0.75
+            : 0.41 + 0.04 * pullback;
       turn(offset.normalize()).multiplyScalar(distance);
-      offset.y = Math.max((rig.inspection?.breach?.6:4) - anchor.y, offset.y);
+      offset.y = Math.max((rig.inspection?.breach ? 0.6 : 4) - anchor.y, offset.y);
       look.copy(anchor);
       if (!rig.inspection) look.y += (15 + 4 * pullback) * impactScale;
       // A short decaying camera kick, analytic so it is independent of frame rate.
