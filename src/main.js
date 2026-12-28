@@ -492,7 +492,9 @@ function fire() {
   if(!state.rounds || state.temp>=B.PHYS.HEAT_LOCK) state.trigger=false;
   if(state.fallback){state.manual=false;state.fallback=false;}
   if (state.rounds === 0) announce('EMPTY · PRESS R');
-  state.followDelay = 0.55;
+  latest.slowExit = latest.caliber >= 150 && !reducedMotion.matches;
+  latest.screenAge = 0;
+  state.followDelay = latest.slowExit ? 0.21 : 0.55;
   const tVac = (_dir.y + Math.sqrt(_dir.y ** 2 + 2 * 9.81 * origin.y)) / 9.81;
   latest.vacRange = Math.round(Math.hypot(_dir.x, _dir.z) * tVac);
   state.report = null;
@@ -859,15 +861,14 @@ function refreshStatus() {
   if (rig.mode === 'follow' && latest) {
     const speed = Math.round(Math.hypot(latest.vel.x, latest.vel.y, latest.vel.z));
     $('view').textContent =
-      'SHELL CAM   /   ' +
+      (latest.slowExit && latest.screenAge < 1.48 ? 'MUZZLE CAM · SLOW   /   ' : 'SHELL CAM   /   ') +
       speed +
       ' m/s · M' +
       airMach(latest.vel).toFixed(2) +
       '   ·   ALT ' +
       fmtRange(latest.pos.y) +
       '   ·   T+' +
-      latest.age.toFixed(1) +
-      ' s';
+      (latest.age < .01 ? (latest.age * 1000).toFixed(1)+' ms' : latest.age.toFixed(1)+' s');
   } else if (cinematic && state.report) {
     const r = state.report;
     $('view').textContent =
@@ -1185,6 +1186,7 @@ function updateCamera(dt) {
   if (rig.mode === 'follow' && followShot)
     rig.update(dt, {
       pos: followShot.mesh.position,
+      exitAge: followShot.slowExit ? followShot.screenAge : null,
       scale: followShot.mesh.scale.x,
       vel: _followVel.set(followShot.vel.x, followShot.vel.y, followShot.vel.z),
     });
@@ -1261,7 +1263,13 @@ function update(dt) {
     const shot = state.shots[i];
     // Ease into the last few metres in slow motion so the approach reads on screen.
     const approach = shot.vel.y < 0 ? THREE.MathUtils.smoothstep(shot.pos.y, 15, 120) : 1;
-    const simDt = dt * THREE.MathUtils.lerp(0.42, shot.timeScale, approach);
+    shot.screenAge += dt;
+    // Stretch the first few milliseconds without altering launch speed or drag.
+    // The exit cut spans a similar number of projectile lengths for each bore.
+    const trackingRate = THREE.MathUtils.lerp(0.42, shot.timeScale, approach);
+    const ramp = shot.slowExit ? THREE.MathUtils.smoothstep(shot.screenAge, 1.48, 2.26) : 1;
+    const exitRate = shot.caliber * 0.005 / shot.v0Launch;
+    const simDt = dt * THREE.MathUtils.lerp(exitRate, trackingRate, ramp ** 3);
     shot.age += simDt;
     shot.remain += simDt;
     while (shot.remain > 0) {
@@ -1280,7 +1288,7 @@ function update(dt) {
     if (speed > 1) {
       _dir.set(shot.vel.x / speed, shot.vel.y / speed, shot.vel.z / speed);
       shot.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), _dir);
-      shot.mesh.rotateZ(shot.age * 1.15);
+      shot.mesh.rotateZ(shot.age * 1.15 + (shot.slowExit ? Math.min(shot.screenAge, 1.8) * 1.65 : 0));
     }
     const target = targets[shot.targetId];
     const distance = targetCenter(target).distanceTo(shot.mesh.position);
