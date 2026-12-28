@@ -41,7 +41,9 @@ Recoil uses a damped slide. Each shot adds momentum to any remaining return moti
 
 The flight camera uses variable playback speed and an artistic roll. The trajectory line appears only in the review. On fire the camera follows the shell, then a side view shows the full trajectory with a shot report: muzzle and impact speed, apex, flight time, aimed versus actual range, deviation, impact energy, and wind.
 
-Magazine capacity trades more shots for a longer refill. Changing capacity does not grant free rounds. Repeated shots heat the barrel; heavy barrels absorb more, and firing pauses while it cools. Focused shots carry full mass and charge; burst shells are lighter, shorter-ranged, and carry more explosive payload.
+Magazine capacity trades more shots for a longer refill. Changing capacity does not grant free rounds. Repeated shots heat the barrel; heavy barrels absorb more, and firing pauses while it cools. Select **AP**, **HE**, **Sabot** or **Airburst** in the workshop at any bore. AP and Sabot share the solid-shot flight preset. Sabot uses a slim dart and a narrower damage mark. HE and Airburst share a lighter, shorter-range flight preset. HE detonates on contact. Airburst triggers on descent above the target or at a preset height in manual mode. Contact before that point produces a contact burst.
+
+See the [impact review](IMPACT_REVIEW.md) for the test cases and gallery instructions.
 
 The workshop panel lists the derived stats for the current design. Extreme designs are allowed and the equations explain why they are terrible.
 
@@ -51,7 +53,7 @@ See [PLAN.md](PLAN.md) for scope and [RESEARCH.md](RESEARCH.md) for tooling note
 
 Tap **WASD** after selecting a target to hear the traverse motor and hydraulic elevation drive independently. Their pitch follows movement. **R** starts a refill when ammunition is missing. Heavy guns also play a hoist, ram and breech sequence between shots. Fast service skips intermediate sounds. All effects share the volume, pause and mute controls.
 
-Five visual families have different proportions, base contours and bands. Focused and burst variants have separate profiles and markings. The camera and wake adapt to the selected shape. These visual differences do not change the flight equations.
+Five visual families have different proportions, base contours and bands. Round types have separate profiles and markings. The camera and wake adapt to the selected shape. These visual differences do not change the flight equations.
 
 Seeded shrubs, rocks and thorn trees stream around the camera across the range, including on descent and in crater review. The impact renderer uses speed, bore, shot mode and local ground angle to vary the flash, debris, sound and cloud. Every ground hit cuts the terrain and raises a rim. Hits can overlap, and subsequent projectiles collide with the modified surface. Craters stay in the current session until **Reset** or a page reload. Open **Shot report → Ground impacts**, select an impact and choose **Inspect**. Drag to orbit, scroll to zoom and use **Back to range** to return. Air impacts do not dig holes.
 
