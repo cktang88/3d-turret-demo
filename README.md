@@ -15,7 +15,7 @@ Open the local URL printed by Vite. Use **Space** to fire, **Tab** to cycle targ
 
 Use a WebGL 2 browser. **Workshop → Graphics** switches between High (ambient occlusion, bloom, ACES tone mapping, SMAA and depth-aware flight blur) and Performance (reduced pixel budget). The turret, flight and impact cameras share one continuous landscape. The tracked camera uses a short simulated exposure on the moving terrain. Both presets show a short refractive wake in the shell camera. At supersonic speeds, a faint pressure wave can also appear around the nose. Pausing freezes the wake and disables motion blur. The operating system’s reduced motion setting disables both effects. See [graphics references and asset credits](REFERENCES.md), [turret photographs](TURRET_REFERENCES.md) and [crew display photographs](DISPLAY_REFERENCES.md).
 
-- Use the speaker key to mute sound or open **?** to adjust the sound level. Audio starts with the first interaction.
+- Use the speaker key to mute sound or open **?** to adjust the sound level. Audio starts with the first interaction. Use **? → Test sound** to check playback.
 - Change caliber under **Workshop** to swap between Kestrel RWS (below 50 mm), Jackal IFV (50–149 mm) Goliath SP (150 mm to below 300 mm) and Atlas (300 mm and above). The **Atlas** preset selects 350 mm and an 8 m barrel. Its extra drive housing adds weight, and extreme designs can still overload the drive.
 - Click **Barrel heat** or press **C** to toggle 60× cooling, cycling and reload. Flight, aim and camera playback stay at normal speed. The multiplier resets on firing or when all three timers finish.
 - In flight the M readout shows speed relative to the air in Mach units. A supersonic camera cut plays a short flyby crack, and the rushing sound changes with speed.
@@ -23,7 +23,10 @@ Use a WebGL 2 browser. **Workshop → Graphics** switches between High (ambient 
 - Select a map label or open the target name for the full list.
 - Use **WASD** for manual aim. Selecting a target restores automatic aiming.
 - **P** pauses and **M** toggles the map. After impact, open **Shot report** in the footer to inspect the last flight.
-- Open **Workshop** to change shot mode and adjust the build. Expand **Performance data** for the calculated statistics.
+- Open **Workshop** for a live side view. Straight, multi-stage, standard taper and light taper profiles affect mass, traverse, tilt load, heat, cycle time and the charge limit. Expand **Performance data** for details.
+- Choose a preset or choose a feed by bore. Hold **Fire** or **Space** for belt, clip or magazine automatic fire. Semi-auto fires once per press. The engineering display shows effective range and estimated angular spread at the selected target.
+- Out of range, **Space** fires along the current aim. An overloaded elevation drive blocks automatic aim. Reduce bore or barrel length to restore it.
+- Single shots at 150 mm and above show a slow-motion muzzle exit and camera sweep. **Back to range** leaves the chase view. Reduced motion skips the slow exit.
 
 Run `npm test` for simulation and camera tests and `npm run build` to produce the static site in `dist/`.
 

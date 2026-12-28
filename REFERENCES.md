@@ -77,3 +77,24 @@ The landscape uses a precomputed east-west sweep across the height grid to appro
 The short wake refracts the rendered background behind the casing. Its eddies, contrast and speed of animation are tuned for visibility at game playback speeds. This is a visual approximation. It does not solve for flow around the shell or simulate condensation. The rendering pass leaves the trajectory and impact calculations unchanged.
 
 The supersonic audio cue is generated locally in [audio.js](src/audio.js) from a short N-shaped pulse and simulated reflections. It represents a flyby heard by a nearby observer when the camera picks up a supersonic round. A listener moving with the shell would hear something different. The mix changes with airspeed and avoids triggering another boom as the round slows through Mach 1.
+
+## Workshop surfaces
+
+The files in [public/surfaces](public/surfaces) are the 1K diffuse, OpenGL normal and packed occlusion, roughness and metalness maps from three [Poly Haven CC0](https://polyhaven.com/license) sets. The material shader adjusts their color and UV scale for the turret.
+
+| Local name | Source | Artist |
+| --- | --- | --- |
+| coating | [Green Metal Rust](https://polyhaven.com/a/green_metal_rust) | Rob Tuytel |
+| steel | [Metal Plate 02](https://polyhaven.com/a/metal_plate_02) | Rob Tuytel |
+| concrete | [Brushed Concrete 03](https://polyhaven.com/a/brushed_concrete_03) | Amal Kumar |
+
+Other finishes reviewed were [Blue Metal Plate](https://polyhaven.com/a/blue_metal_plate), [Rusty Painted Metal](https://polyhaven.com/a/rusty_painted_metal), [Rusty Metal 03](https://polyhaven.com/a/rusty_metal_03) and [Denim Fabric](https://polyhaven.com/a/denim_fabric).
+
+## Feed and projectile references
+
+- The [M242 Bushmaster](https://en.wikipedia.org/wiki/M242_Bushmaster) inspired the 25 mm belt and selectable semi-auto options. The [Bofors 40 mm L/60](https://en.wikipedia.org/wiki/Bofors_40_mm_L/60_gun) is a clip-fed automatic gun. L/60 is a length designation. Its bore is 40 mm.
+- The [Bofors 57 mm naval gun](https://en.wikipedia.org/wiki/Bofors_57_mm_Naval_Automatic_Gun_L/70) and [OTO Melara 76 mm](https://en.wikipedia.org/wiki/OTO_Melara_76_mm) informed the automatic magazine presets. Additional historical comparisons included the [Molins 6-pounder](https://en.wikipedia.org/wiki/Ordnance_QF_6-pounder), [Hotchkiss](https://en.wikipedia.org/wiki/QF_6-pounder_Hotchkiss) and [37 mm M3](https://en.wikipedia.org/wiki/M3_37_mm_gun). Jackal 60 mm is fictional. Capacity, timing, barrel modifiers and charge points are game values.
+- [Cartridge](https://en.wikipedia.org/wiki/Cartridge_(firearms)), [artillery ammunition](https://en.wikipedia.org/wiki/Artillery#Ammunition) and [shells](https://en.wikipedia.org/wiki/Shell_(projectile)) informed the separation of the projectile from its case. The game depicts external ejection on guns up to 80 mm and separate loading above that. The threshold is a visual convention.
+- [Driving bands](https://en.wikipedia.org/wiki/Driving_band), [rifling](https://en.wikipedia.org/wiki/Rifling), [fired versus unfired bullets](https://commons.wikimedia.org/wiki/File:7,62x39_bullets_-_unfired_and_fired.JPG), [forensic examination](https://en.wikipedia.org/wiki/Forensic_firearm_examination) and the [M795](https://en.wikipedia.org/wiki/M795_projectile) informed the worn copper, oblique contact marks and painted body. The comparison photo shows small arms ammunition. Wear intensity, gas staining, spin and slow motion are artistic approximations.
+
+The workshop review against the benchmark and turret photographs flagged bright fasteners, weak foundation contact, cropped long barrels and a mobile reload prompt with no visible action. Subsequent changes address those details. The repetitive distant ridges remain a visible difference from the illustration.
