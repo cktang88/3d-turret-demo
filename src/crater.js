@@ -1,3 +1,4 @@
+import { soilAt } from './soil.js';
 import * as T from 'three';
 import Delaunator from 'delaunator';
 
@@ -68,6 +69,7 @@ function stamp(point, velocity, { radius, depth, stretch }, sequence) {
     c,
     s,
     seed,
+    bed: soilAt(x, z, depth),
     edge,
     ridge,
     step: 2 ** Math.ceil(Math.log2(radius / 16)),
@@ -147,7 +149,12 @@ function scatter(hit, height, land) {
       obj.scale.set(size * 1.28, size * h, size * 0.84);
       obj.updateMatrix();
       stones.setMatrixAt(i, obj.matrix);
-      stones.setColorAt(i, tint.set(0x865132).multiplyScalar(tone));
+      stones.setColorAt(
+        i,
+        tint
+          .set(i % 7 < hit.bed.carbonate * 3 ? hit.bed.chalk : i % 3 ? hit.bed.gravel : hit.bed.loam)
+          .multiplyScalar(tone),
+      );
       const riseX = height(x + size, z) - height(x - size, z);
       const riseZ = height(x, z + size) - height(x, z - size);
       obj.position.set(x - 0.48 * size, y + 0.012 * size + 0.001, z);

@@ -1,3 +1,4 @@
+import { soilAt } from './soil.js';
 import * as T from 'three';
 
 const rand = (a, b) => a + (b - a) * Math.random();
@@ -110,7 +111,8 @@ function plumeBatch(scene, noise, glow, grit = false) {
           float streak=texture2D(noiseTex,coord*vec2(2.,.25)+shape.z).r;
           float mass=body+1.17*(grain-.5)+1.58*(grit-.5)+1.12*(streak-.5)-.5*coord.y;
           alpha*=smoothstep(.39,.75,mass);
-          vec3 c=tint*clamp(.2+grain*.81+grit*.47,.19,1.7);
+          float light=clamp(.69+.38*coord.y+.48*grain+.49*grit-.32*body,.38,1.58);
+          vec3 c=tint*light;
         #elif defined(FLAME)
           vec3 c=tint*mix(.18,1.2,smoothstep(.17,1.18,body));
           c.gb*=.08+body*body*.85;
@@ -198,7 +200,7 @@ export function createBlast(scene) {
       glow: !!opts.fire,
     });
   }
-  function dust(origin, scale) {
+  function dust(origin, scale, tint = 0xb49372) {
     for (let i = 0; i < 48; i++) {
       const a = rand(0, tau),
         r = rand(6, 45) * scale;
@@ -208,7 +210,7 @@ export function createBlast(scene) {
         rand(11, 18) * scale,
         rand(4.8, 8.7),
         rand(0, 0.12),
-        0xb49372,
+        tint,
         rand(0.16, 0.38),
         { groundY: origin.y - 0.08, drag: 1.5, height: 0.57, rise: 0.42 * scale, drift: 0.16 },
       );
@@ -270,7 +272,8 @@ export function createBlast(scene) {
     light.intensity = 62000 * scale ** 2 * flame;
     flashAge = 0;
     const count = Math.min(1.32, 0.32 + 0.62 * scale);
-    if (earth) dust(ground, scale * (0.58 + 0.42 * steep));
+    const bed = soilAt(origin.x, origin.z, style.depth);
+    if (earth) dust(ground, scale * (0.58 + 0.42 * steep), bed.fines);
     const speed = Math.sqrt(scale);
     function jet(horizontal, vertical, carry) {
       const a = rand(0, tau);
@@ -300,8 +303,8 @@ export function createBlast(scene) {
         rand(10, 24) * scale,
         rand(7.8, 14.5) * duration,
         rand(0.01, 0.3),
-        surface ? (i % 3 ? 0x3c3b39 : 0x766d60) : i % 3 ? 0x51483f : 0x85725c,
-        0.77,
+        surface ? (i % 3 ? 0x3c3b39 : 0x766d60) : i % 5 ? bed.sand : 0x726559,
+        surface ? 0.77 : 0.47,
         { groundY, drag: 1.82, rise: rand(1.8, 4.1) * speed, grow: 1.12 },
       );
     }
@@ -313,7 +316,7 @@ export function createBlast(scene) {
         rand(9, 17) * scale,
         rand(10, 17) * duration,
         rand(0.4, 2.6),
-        surface ? 0x5d5e60 : 0x97806a,
+        surface ? 0x5d5e60 : bed.fines,
         0.37,
         { groundY, drag: 1.36, rise: rand(1, 2.8) * speed, height: 1.43, drift: 0.32 },
       );
@@ -327,7 +330,8 @@ export function createBlast(scene) {
         const a = (tau * (i + rand(-0.75, 0.75))) / rays;
         const inner = Math.random() < 0.26;
         const thickness = rand(0.45, 1.7);
-        const shade = Math.random() < 0.57 ? 0x56402e : 0x644934;
+        const shade =
+          Math.random() < bed.carbonate * 0.45 ? bed.chalk : inner || Math.random() < 0.34 ? bed.loam : bed.sand;
         const spread = inner ? rand(3, 10) : rand(16, 31);
         const lift = (inner ? rand(42, 69) : rand(23, 54)) * (0.94 + 0.21 * steep);
         for (let j = 1; j <= 20; j++) {
@@ -349,7 +353,7 @@ export function createBlast(scene) {
               rand(9, 18) * height,
               rand(2, 4),
               rand(0.04, 0.28),
-              0x946b4a,
+              bed.fines,
               rand(0.22, 0.44),
               { groundY, drag: 2.1, rise: 0.37, drift: 0.12 },
             );
@@ -359,8 +363,8 @@ export function createBlast(scene) {
             (10.5 - 7.3 * t) * height * thickness * rand(0.5, 1.4),
             3.5,
             0.04 + 0.23 * (1 - t),
-            shade,
-            rand(0.55, 0.95),
+            t > 0.62 && Math.random() < 0.42 ? bed.fines : shade,
+            rand(0.32, 0.74),
             { groundY, grit: height, height: height * rand(6, 14) * (1 - 0.45 * t) },
           );
         }
@@ -465,5 +469,21 @@ export function createBlast(scene) {
     puffs.length = earthFan.mesh.count = fragments.length = chips.count = fire.mesh.count = smoke.mesh.count = 0;
     light.intensity = 0;
   }
-  return { muzzle, impact, update, clear };
+  function collapse(origin, scale) {
+    for (let i = 0; i < 16; i++) {
+      const a = rand(0, tau),
+        v = rand(2, 9) * scale;
+      puff(
+        origin,
+        new T.Vector3(Math.sin(a) * v, rand(2, 6) * scale, Math.cos(a) * v),
+        rand(3, 8) * scale,
+        rand(3, 8),
+        rand(0, 0.33),
+        i % 3 ? 0xb8a38b : 0xd1c6b0,
+        0.54,
+        { groundY: origin.y, drag: 1.35, rise: 0.39, drift: 0.15 },
+      );
+    }
+  }
+  return { muzzle, impact, update, clear, collapse };
 }

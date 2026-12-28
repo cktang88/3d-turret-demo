@@ -113,3 +113,8 @@ The workshop review against the benchmark and turret photographs flagged bright 
 - [Vehicle photographs and model notes](VEHICLE_REFERENCES.md), [crater photo review](CRATER_REVIEW.md) and [plume rendering notes](SMOKE_REFERENCES.md).
 - Three.js [Raycaster](https://threejs.org/docs/pages/Raycaster.html) and [Box3](https://threejs.org/docs/pages/Box3.html) informed swept contact tests and separate blast proximity checks. [DecalGeometry](https://threejs.org/docs/pages/DecalGeometry.html) clips scorch marks to the struck surface.
 - The buildings are original industrial scenes. Resistance tiers, through-shot slowdown, aim assistance, smoke duration and terrain response are gameplay choices. Photographs guided appearance only.
+
+### Soil horizons and airborne dust
+
+- [USDA NRCS Casa Grande series](https://soilseries.sc.egov.usda.gov/OSD_Docs/C/CASA_GRANDE.html) describes light yellowish brown fine sandy loam over pale brown loam and blocky sandy clay loam. The dry colors inform the coarse earth and fine dust.
+- [USDA NRCS Superstition series](https://soilseries.sc.egov.usda.gov/OSD_Docs/S/SUPERSTITION.html) describes light brown sand with gravel and soft calcium carbonate accumulations, with pink sand at depth. The fictional basin varies the amount of lighter material by patch and cut depth. Particle shades, dispersion and the depth transition are artistic approximations.
