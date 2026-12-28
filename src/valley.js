@@ -37,9 +37,18 @@ function heights(data) {
     const high = sample(120 + x / 19, 80 + z / 32);
     const horizon = distant * Math.max(0, 1800 + 1.5 * (long - 1600) + 1.3 * (high - 1600) + 0.36 * (med - 1600));
     const crags = (sample(716 + x * 0.48, 131 + z * 0.48) - 1550) * 0.026 * smooth(edge, 200, 1100);
+    // Layered caprock over softer benches. The local bedding plane tilts
+    // through the ridges, while erosion cuts narrow gullies into the slopes.
+    const relief = Math.max(0, mass + foothills + ribs + talus + crags);
+    const bedding = relief + (med - 1550) * .032 + .026*x - .013*z;
+    const seam = T.MathUtils.euclideanModulo(bedding, 46);
+    const bench = 20 * (smooth(seam, 16, 25) - seam / 46);
+    const ravine = sample(214 + (x + .42*z) / 1.75, 498 + z / 6);
+    const cuts = 18 * Math.exp(-Math.abs(ravine-1600) / 68);
+    const erosion = smooth(relief, 5, 48) * (1 - smooth(edge, 1800, 5300)) * (bench - cuts);
     return (
       horizon +
-      Math.max(0, mass + foothills + ribs + talus + crags) +
+      relief + erosion +
       floor +
       smooth(r, 3.1, 10) *
         (0.045 * Math.cos(x * 2.3) * Math.sin(z * 1.2) + 0.033 * Math.sin(x * 4 + z * 6)) *
@@ -119,10 +128,14 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
       vec3 cutStone=texture2D(rockTex,vec2(p.x+p.y*.42,coord.y)*.008).rgb;
       stone*=.41+cutStone.r*3.9;
       float cliff=1.-smoothstep(.49,.994,slope);
-      float strata=.86+.14*sin(.38*coord.y+broad.g*14.);
+      float bed=coord.y+.026*p.x-.013*p.y+11.*broad.g;
+      float layer=sin(.135*bed+cutStone.r*5.);
+      float strata=.73+.24*layer+.12*sin(.72*bed+3.*mottling.g);
+      // Dark mineral seams recede into shadow under the exposed ledges.
+      stone*=mix(vec3(.49,.51,.57),vec3(1.09,.99,.87),smoothstep(-.8,.3,layer));
       float veins=texture2D(rockTex,(p+vec2(.5,.65)*coord.y)*.022).g;
       stone*=vec3(1.07,.88,.85)*(.39+veins*4.2);
-      cliff=max(cliff,smoothstep(23.,90.,coord.y)*.65);
+      cliff=max(cliff,smoothstep(9.,57.,coord.y)*.84);
       float washes=smoothstep(.15,.39,mottling.r+broad.g*.4);
       earth*=mix(vec3(.62,.73,.81),vec3(1.28,1.16,.98),washes);
       diffuseColor.rgb=mix(earth,stone*strata,cliff*.88);
