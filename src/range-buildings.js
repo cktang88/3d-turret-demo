@@ -170,6 +170,17 @@ export function building(kind) {
     }
   }
   if (kind === 'hangar') {
+    // Recessed jambs and roof trusses stay visible through a torn door.
+    box(weather, 0, 0.02, 0, 47.9, 0.04, 29.8);
+    for (let j = -4; j <= 4; j++) {
+      const x = j * 4.7;
+      for (const z of [-14.58, 14.58]) {
+        box(iron, x, 4.1, z, 0.18, 8.2, 0.18);
+        box(iron, x, 6.6, z, 4.7, 0.1, 0.13);
+        box(iron, x, 3, z, 4.7, 0.1, 0.13);
+        box(iron, x, 5, z, 5.69, 0.08, 0.09, 0.62);
+      }
+    }
     // Segmented shallow barrel vault. The end caps follow the same profile.
     const arc = (x) => 13 - 4.6 * (x / 24) ** 2;
 

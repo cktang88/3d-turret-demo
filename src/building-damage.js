@@ -63,6 +63,45 @@ function mound(group, center, width, height, seed) {
   return debris;
 }
 
+// Expose ragged masonry at the surviving edges of a failed bay.
+function fracture(group, sections, section, center, seed) {
+  const side = section.face === 'east' || section.face === 'west';
+  const axis = side ? 'z' : 'x';
+  for (const sign of [-1, 1]) {
+    const neighbor = sections.find((s) => {
+      if (s.face !== section.face || s === section) return false;
+      const delta = s.bounds.getCenter(new T.Vector3())[axis] - center[axis];
+      return sign * delta > 2 && sign * delta < 6.5;
+    });
+    if (!neighbor) continue;
+    const seam = Math.round((center[axis] + sign * 2.4) / (side ? 4.75 : 4.84)) * (side ? 4.75 : 4.84);
+    const chunks = [];
+    for (let row = 0; row < 42; row++) {
+      const k = row + seed * 47 + sign;
+      const length = 0.13 + noise(k) * 0.32 + 0.8 * Math.pow(Math.sin(row * 0.12 + seed), 6);
+      const brick = new T.BoxGeometry(length, 0.165, 0.35 + noise(k + 43) * 0.16);
+      brick.rotateZ((noise(k + 6) - 0.5) * 0.19);
+      const coord = seam - sign * (length * 0.5 - 0.09);
+      if (side) brick.rotateY(Math.PI * 0.5);
+      brick.translate(
+        side ? Math.sign(center.x) * 14.76 : coord,
+        1.13 + row * 0.17,
+        side ? coord : Math.sign(center.z) * 9.25,
+      );
+      chunks.push(brick);
+    }
+    const edge = new T.Mesh(
+      mergeGeometries(chunks),
+      new T.MeshStandardMaterial({ color: 0x85442c, roughness: 1 }),
+    );
+    edge.castShadow = edge.receiveShadow = true;
+    edge.position.copy(neighbor.meshes[0].position);
+    edge.quaternion.copy(neighbor.meshes[0].quaternion);
+    group.add(edge);
+    neighbor.meshes.push(edge);
+  }
+}
+
 function pose(section, part, t) {
   const angle = part.rotation.clone().slerp(part.endRotation, t);
   const offset = part.start.clone().lerp(part.end, t).sub(part.center.clone().applyQuaternion(angle));
@@ -86,6 +125,26 @@ export function damageBuilding(target, localPoint, severity, destroyed) {
   const damage = clamp(1 - target.hp / target.maxHp, 0, 1);
   const foundation = { tower: 0.84, hangar: 0.06, depot: 1.04, bunker: 0.56 }[target.kind];
   const radius = (bunker ? 2.3 : tower ? 3.6 : 6.1) * (0.6 + severity * 1.55 + damage * 0.52);
+  const hangar = target.kind === 'hangar';
+  const depot = target.kind === 'depot';
+  if ((depot || hangar) && !state.shaded) {
+    state.shaded = true;
+    for (const mesh of group.children) {
+      if (!mesh.isMesh) continue;
+      const geo = mesh.geometry,
+        p = geo.attributes.position,
+        n = geo.attributes.normal;
+      const colors = new Float32Array(3 * p.count);
+      for (let j = 0; j < p.count; j++) {
+        const inside = p.getX(j) * n.getX(j) + p.getZ(j) * n.getZ(j) < -7 || (p.getY(j) > 7 && n.getY(j) < -0.8);
+        for (let k = 0; k < 3; k++)
+          colors[3 * j + k] = (inside ? 0.31 : 1) * (geo.attributes.color?.getComponent(j, k) ?? 1);
+      }
+      geo.setAttribute('color', new T.BufferAttribute(colors, 3));
+      mesh.material.vertexColors = true;
+      mesh.material.needsUpdate = true;
+    }
+  }
   const pivot = new T.Vector3();
   for (const [i, section] of sections.entries()) {
     if (section.role === 'foundation') continue;
@@ -98,12 +157,22 @@ export function damageBuilding(target, localPoint, severity, destroyed) {
     const reach = Math.max(0, 1 - Math.min(distance, support) / radius);
     const prior = state.loss.get(section) || 0;
     if (prior >= 1 || (!destroyed && reach <= 0)) continue;
+    const corner =
+      hangar &&
+      destroyed &&
+      center.x * (localPoint.x < 0 ? 1 : -1) > 17 &&
+      center.z * (localPoint.z < 0 ? 1 : -1) > 10;
+    if (corner && !roof && size.y > 5) {
+      state.loss.set(section, 1);
+      continue;
+    }
     const contribution = severity * (distance > radius ? 0.78 : 1.65) * reach;
     const loss = destroyed ? 1 : Math.min(1, prior + contribution);
     state.loss.set(section, loss);
     if (loss < 0.08) continue;
     const drop = loss >= 0.47 + noise(i) * 0.22 || destroyed;
     if (drop) state.loss.set(section, 1);
+    if (depot && drop && !roof && size.y > 5) fracture(group, sections, section, center, i);
     const mesh = section.meshes[0];
     const start = center.clone().applyQuaternion(mesh.quaternion).add(mesh.position);
     const end = center.clone();
@@ -119,6 +188,30 @@ export function damageBuilding(target, localPoint, severity, destroyed) {
       (noise(i + 9) - 0.5) * amount * 0.48,
       toppling ? -angle * fall : (noise(i + 4) - 0.5) * amount * 0.4,
     );
+    if (hangar && roof && drop) {
+      euler.x *= 1.55;
+      euler.z += (noise(i + 18) - 0.5) * 1.28;
+      if (corner) euler.set(-Math.sign(center.z) * 1.02, 0.07, 0.11);
+      if (noise(i + 12) > 0.82 || corner) {
+        const ribs = [];
+        for (const x of [-1.7, 1.7]) {
+          for (let j = 0; j < 5; j++) {
+            const rib = new T.BoxGeometry(0.16, 0.23, 2.06);
+            rib.rotateX(-0.135 * j);
+            rib.translate(center.x + x, center.y + 0.135 * j * j, center.z - 2 + 2 * j);
+            ribs.push(rib);
+          }
+        }
+        const frame = new T.Mesh(
+          mergeGeometries(ribs),
+          new T.MeshStandardMaterial({ color: 0x4a3b30, roughness: 0.76, metalness: 0.42 }),
+        );
+        frame.castShadow = frame.receiveShadow = true;
+        group.add(frame);
+        section.meshes.push(frame);
+      }
+    }
+    if (depot && roof && !drop) euler.x += Math.sign(center.z) * reach * 0.36;
     const endRotation = new T.Quaternion().setFromEuler(euler);
     if (drop) {
       end.x += toppling ? fall * size.y * 0.36 : (noise(i + 1) - 0.5) * 2;
@@ -133,6 +226,7 @@ export function damageBuilding(target, localPoint, severity, destroyed) {
         (isSlab ? 0.73 : 0.24) +
         noise(i + 8) * (bunker ? 0.42 : 1.17) +
         (tower ? center.y * 0.06 : 0);
+      if (hangar && roof) end.y = corner ? 4.64 : 0.35 + noise(i + 2) * 2.12;
     } else {
       // A damaged bay bends toward the hit until its remaining supports fail.
       pivot.copy(center).sub(localPoint).setY(0).normalize();
