@@ -15,6 +15,7 @@ const olive = coat('#999674'),
   rim = coat('#b0ac98', 0.56, 0.5),
   black = coat('#514f46', 0.51, 0.86),
   concrete = coat('#958871', 0, 0.92);
+const boreLining = new T.MeshBasicMaterial({ color: '#100e0c' });
 const glass = new T.MeshPhysicalMaterial({
   clearcoat:1,clearcoatRoughness:.08,envMapIntensity:2.1,
   color: '#123237',
@@ -916,8 +917,19 @@ export function barrelDetail(group, length, profile, caliber = 60, shape = 'tape
   const atlas = mountFor(caliber).name === 'Atlas';
   const paint = atlas ? khaki : heavy ? sand : olive;
   const radius = (atlas ? 0.235 : light ? 0.045 : heavy ? 0.136 : 0.083) + profile.r2 * 0.71;
+  const bore = profile.rBore * 1.035;
   function band(z, w, r, m, b = r) {
-    disc(group, m, 0, 0, -z, r, w, 44, b).rotation.x = Math.PI / 2;
+    // Open annuli keep the axial passage clear even through overlapping collars.
+    const half = w / 2;
+    const front = Math.max(b, bore * 1.1);
+    const back = Math.max(r, bore * 1.1);
+    const bevel = Math.min(.006, w * .09, (front - bore) * .22, (back - bore) * .22);
+    const section = [
+      [bore,-half], [front-bevel,-half], [front,-half+bevel],
+      [back,half-bevel], [back-bevel,half], [bore,half]
+    ];
+    const points = section.map(([x,y]) => new T.Vector2(x,y));
+    part(group,new T.LatheGeometry(points,72),m,0,0,-z).rotation.x=Math.PI/2;
   }
   const end = 0.6 + length;
   band(0.668, 0.972, radius * 1.82, graphite);
@@ -980,12 +992,13 @@ export function barrelDetail(group, length, profile, caliber = 60, shape = 'tape
   // Visible inset at the muzzle when orbiting into the front quarter.
   part(
     group,
-    new T.TorusGeometry(tip * 0.998, Math.min(0.02, tip * 0.114), 6, 32),
+    new T.TorusGeometry(bore * 1.05, Math.min(.009, bore * .044), 12, 96),
     iron,
     0,
     0,
     -end - 0.151,
   );
-  band(end + 0.153, 0.012, tip * 0.886, black);
+  const inner = [new T.Vector2(bore,0),new T.Vector2(bore,-end-.152)];
+  part(group,new T.LatheGeometry(inner,72),boreLining,0,0,0).rotation.x=Math.PI/2;
   batch(group);
 }

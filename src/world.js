@@ -85,9 +85,9 @@ function particles(scene) {
   }
   const systems = [plume(true), plume(false)];
   return {
-    shoot(pos) {
+    shoot(pos, heavy) {
       flash.position.copy(pos);
-      flash.intensity = 260;
+      flash.intensity = heavy ? 52 : 260;
       for (const system of systems) {
         system.emitter.position.copy(pos);
         system.restart();

@@ -209,7 +209,6 @@ const state = {
   driveElev: null,
   aim: null,
   aimKey: '',
-  aimAge: 0,
   warned: '',
   report: null,
   trailPts: [],
@@ -233,13 +232,12 @@ function targetCenter(target) {
 }
 function selectTarget(id, keepView = false) {
   if (!targets[id]?.alive) return;
-  state.trigger=false;
+  state.trigger=state.fallback=false;
   state.selected = id;
   state.queued = false;
   state.warned = '';
   state.aimKey = '';
   state.aim = null;
-  state.aimAge = 0;
   state.outKey = '';
   if (state.manual) {
     state.manual = false;
@@ -324,7 +322,7 @@ function requestFire() {
     announce('ELEVATION OVERLOAD · SHORTEN BARREL');
     return;
   }
-  if(!state.manual) refreshAim(0);
+  if(!state.manual) refreshAim();
   if(!state.manual && !state.aim){
     state.manual=true;
     state.manualYaw=state.yaw;
@@ -348,21 +346,16 @@ function muzzleAt(yaw, pitch, out) {
   _aimV.applyAxisAngle(_upAxis, yaw);
   return out.copy(_aimV).add(_turretPos);
 }
-function refreshAim(dt) {
-  state.aimAge -= dt;
+function refreshAim() {
   const target = targets[state.selected];
   if (!target?.alive) {
     state.aim = null;
     return;
   }
   const key = `${state.selected}|${state.caliber}|${state.barrel}|${state.mode}|${state.charge}|${state.profile}`;
-  if (key === state.aimKey && state.aim) return;
-  if (state.aimAge > 0 && key === state.aimKey) return;
+  if (key === state.aimKey) return;
   state.aimKey = key;
-  state.aimAge = 0.15;
-  const tc = target?.alive
-    ? targetCenter(target)
-    : new THREE.Vector3(origin.x + _dir.x * 1000, 0, origin.z + _dir.z * 1000);
+  const tc = targetCenter(target);
   let yaw = Math.atan2(-(tc.x - axisPoint.x), -(tc.z - axisPoint.z));
   let pitch = Math.atan2(tc.y - axisPoint.y, Math.hypot(tc.x - axisPoint.x, tc.z - axisPoint.z));
   let sol = null;
@@ -471,7 +464,7 @@ function fire() {
   trace.update(state.trailPts);
   if (rig.mode !== 'aim') rig.setMode('aim');
   state.plotHold = state.impactHold = 0;
-  range.fx.shoot(origin);
+  range.fx.shoot(origin, state.caliber >= 150);
   const shock = slide.fire(state.caliber, state.barrel, mode, state.build.speedScale * speed / v0Real);
   blasts.muzzle(origin, boreDir, shock);
   state.fastService = false;
@@ -663,7 +656,7 @@ function removeShot(index) {
   state.shots.splice(index, 1);
 }
 function reset() {
-  state.trigger=false;
+  state.trigger=state.fallback=false;
   targets.forEach((target) => {
     target.hp = target.maxHp;
     target.alive = true;
@@ -1030,7 +1023,7 @@ function modifyBuild(geometry=true){
   state.aim=null;
   if(geometry) { rebuildBarrel();resize(); }
   rebuildStats();
-  refreshAim(0);
+  refreshAim();
   refreshUI();
 }
 function fit(bore,length,feed){
@@ -1240,7 +1233,7 @@ function update(dt) {
   }
   state.toastTime = Math.max(0, state.toastTime - dt);
   barrel.position.z = slide.step(fxDt);
-  if (!state.manual) refreshAim(dt);
+  if (!state.manual) refreshAim();
   const target = targets[state.selected];
   if(state.trigger && !state.queued && state.cycle===0 && !state.reload && state.rounds && state.temp<B.PHYS.HEAT_LOCK) requestFire();
   const desiredYaw = state.manual ? state.manualYaw : state.aim?.yaw;
