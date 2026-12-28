@@ -39,13 +39,15 @@ function turbulence() {
   return map;
 }
 
-function plumeBatch(scene, noise, glow) {
-  const capacity = 512;
+function plumeBatch(scene, noise, glow, grit = false) {
+  // Allow several overlapping impacts. Retiring clouds keep their slots
+  // instead of vanishing when a new burst fills the batch.
+  const capacity = glow ? 1024 : 3072;
   const geometry = new T.PlaneGeometry();
   const params = new T.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
   geometry.setAttribute('puff', params);
   const material = new T.ShaderMaterial({
-    defines: glow ? { FLAME: 1 } : {},
+    defines: glow ? { FLAME: 1 } : grit ? { GRIT: 1 } : {},
     uniforms: { noiseTex: { value: noise } },
     transparent: true,
     depthWrite: false,
@@ -55,6 +57,7 @@ function plumeBatch(scene, noise, glow) {
       varying vec2 coord;
       varying vec3 tint;
       varying vec4 shape;
+      varying float groundFade;
       #include <common>
       #include <logdepthbuf_pars_vertex>
       void main(){
@@ -62,7 +65,19 @@ function plumeBatch(scene, noise, glow) {
         shape=puff;
         tint=instanceColor;
         vec4 mv=modelViewMatrix*instanceMatrix[3];
-        mv.xy+=position.xy*vec2(instanceMatrix[0].x,instanceMatrix[1].y);
+        vec2 size=vec2(instanceMatrix[0].x,instanceMatrix[1].y);
+        vec2 offset=position.xy*size;
+        #ifdef GRIT
+          vec2 ray=(mat3(viewMatrix)*instanceMatrix[2].xyz).xy;
+          ray=length(ray)>.001?normalize(ray):vec2(0.,1.);
+          offset=mat2(ray.y,-ray.x,ray)*offset;
+        #endif
+        // A local tangent-plane approximation softens contact without
+        // sampling the depth buffer currently being written.
+        groundFade=(instanceMatrix[3].y+dot(viewMatrix[1].xy,offset)-instanceMatrix[2].w)
+          / max(.05,size.y*.145);
+        shape.x*=smoothstep(.025,max(.08,size.x*.34),-mv.z);
+        mv.xy+=offset;
         gl_Position=projectionMatrix*mv;
         #include <logdepthbuf_vertex>
       }`,
@@ -71,6 +86,7 @@ function plumeBatch(scene, noise, glow) {
       varying vec2 coord;
       varying vec3 tint;
       varying vec4 shape;
+      varying float groundFade;
       #include <common>
       #include <logdepthbuf_pars_fragment>
       void main(){
@@ -84,7 +100,15 @@ function plumeBatch(scene, noise, glow) {
         float density=texture2D(noiseTex,uv).r;
         float body=1.-radius+(density-.54)*1.2+(swirl-.5)*.55;
         float alpha=smoothstep(.06,.82,body)*(1.-smoothstep(.62,1.,radius))*shape.x;
-        #ifdef FLAME
+        alpha*=smoothstep(-.01,1.,groundFade);
+        #ifdef GRIT
+          float grain=texture2D(noiseTex,uv*8.+.15*swirl).r;
+          float grit=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))+shape.z));
+          float streak=texture2D(noiseTex,coord*vec2(2.,.25)+shape.z).r;
+          float mass=body+1.17*(grain-.5)+1.58*(grit-.5)+1.12*(streak-.5)-.5*coord.y;
+          alpha*=smoothstep(.39,.75,mass);
+          vec3 c=tint*clamp(.2+grain*.81+grit*.47,.19,1.7);
+        #elif defined(FLAME)
           vec3 c=tint*mix(.18,1.2,smoothstep(.17,1.18,body));
           c.gb*=.08+body*body*.85;
           alpha*=1.-radius;
@@ -103,7 +127,7 @@ function plumeBatch(scene, noise, glow) {
   const color = new T.Color();
   mesh.count = 0;
   mesh.frustumCulled = false;
-  mesh.renderOrder = glow ? 6 : 5;
+  mesh.renderOrder = glow ? 7 : grit ? 6 : 5;
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
   scene.add(mesh);
   return {
@@ -111,7 +135,11 @@ function plumeBatch(scene, noise, glow) {
     put(pos, w, h, p, age, opacity) {
       if (mesh.count >= capacity) return;
       const i = mesh.count++;
-      mesh.setMatrixAt(i, matrix.makeScale(w, h, 1).setPosition(pos));
+      matrix.makeScale(w, h, 1).setPosition(pos);
+      // Only the scale diagonal and translation are read by this shader.
+      matrix.elements[11] = p.groundY ?? -1e6;
+      if (grit) p.v.toArray(matrix.elements, 8);
+      mesh.setMatrixAt(i, matrix);
       mesh.setColorAt(i, color.copy(p.tint).multiplyScalar(p.intensity));
       params.setXYZW(i, opacity, p.seed + age * p.spin, p.seed, age);
     },
@@ -126,11 +154,12 @@ function plumeBatch(scene, noise, glow) {
 export function createBlast(scene) {
   const noise = turbulence();
   const smoke = plumeBatch(scene, noise, false),
+    earthFan = plumeBatch(scene, noise, false, true),
     fire = plumeBatch(scene, noise, true);
   const chips = new T.InstancedMesh(
     new T.IcosahedronGeometry(1, 0),
     new T.MeshStandardMaterial({ color: 0x554332, roughness: 0.96 }),
-    160,
+    640,
   );
   chips.frustumCulled = false;
   chips.count = 0;
@@ -142,7 +171,14 @@ export function createBlast(scene) {
     matrix = new T.Matrix4();
   let flashAge = 0;
   function puff(origin, v, size, life, delay, tint, opacity, opts = {}) {
+    // Thin new layers during a sustained volley. Preserve existing particle
+    // ages and never abruptly evict an older visible cloud.
+    if (puffs.length > 1400 && Math.random() < (puffs.length - 1400) / 1400) return;
     puffs.push({
+      groundY: opts.groundY ?? 0,
+      grit: opts.grit,
+      grow: opts.grow ?? 0.84,
+      drift: opts.drift ?? 0.27,
       origin: origin.clone(),
       v,
       size,
@@ -167,11 +203,11 @@ export function createBlast(scene) {
         origin,
         new T.Vector3(Math.sin(a) * r, rand(0.5, 3) * scale, Math.cos(a) * r),
         rand(11, 18) * scale,
-        rand(2.1, 4.2),
+        rand(4.8, 8.7),
         rand(0, 0.12),
         0xb49372,
-        0.56,
-        { drag: 1.5, height: 0.57, rise: 0.52 * scale },
+        0.39,
+        { groundY: origin.y - 0.08, drag: 1.5, height: 0.57, rise: 0.42 * scale, drift: 0.16 },
       );
     }
   }
@@ -192,11 +228,11 @@ export function createBlast(scene) {
           origin,
           v.clone().multiplyScalar(0.64),
           rand(1.6, 3.1),
-          rand(0.85, 2.4),
+          rand(3.4, 6.8),
           rand(0.01, 0.1),
           0xa89983,
-          0.4,
-          { drag: 3, rise: 0.7 },
+          0.29,
+          { drag: 3, rise: 0.53, grow: 1.34, drift: 0.19 },
         );
       }
     }
@@ -209,7 +245,7 @@ export function createBlast(scene) {
         new T.Vector3(dx * 2.7, 0.09, 5.5 + dz * 2.7),
         new T.Vector3(dx * 4, 0.52, dz * 4),
         rand(1.2, 2.65),
-        rand(0.8, 2.5),
+        rand(2.3, 4.6),
         rand(0.03, 0.17),
         0xba915e,
         Math.min(0.48, 0.28 * shock),
@@ -222,7 +258,8 @@ export function createBlast(scene) {
     const axis = new T.Vector3(velocity.x, 0, velocity.z).normalize();
     const center = origin.clone();
     const ground = new T.Vector3(origin.x, groundY + 0.08, origin.z);
-    const earth = Math.max(0, 1 - (origin.y - groundY) / (8 * scale));
+    const surface = !!style.surface;
+    const earth = !surface && origin.y <= groundY + 0.05;
     center.y = Math.max(groundY + 0.67 * scale, origin.y);
     light.position.copy(center);
     light.position.y += scale * 2;
@@ -230,7 +267,7 @@ export function createBlast(scene) {
     light.intensity = 62000 * scale ** 2 * flame;
     flashAge = 0;
     const count = Math.min(1.32, 0.32 + 0.62 * scale);
-    if (earth > 0.05) dust(ground, scale * earth * (0.58 + 0.42 * steep));
+    if (earth) dust(ground, scale * (0.58 + 0.42 * steep));
     const speed = Math.sqrt(scale);
     function jet(horizontal, vertical, carry) {
       const a = rand(0, tau);
@@ -249,6 +286,7 @@ export function createBlast(scene) {
         0xff7315,
         0.76,
         {
+          groundY,
           fire: rand(1.6, 4.8) * flame,
           drag: 2.4,
         },
@@ -257,47 +295,77 @@ export function createBlast(scene) {
         center,
         v,
         rand(10, 24) * scale,
-        rand(3, 6.3) * duration,
+        rand(7.8, 14.5) * duration,
         rand(0.01, 0.3),
-        i % 3 ? 0x51483f : 0x85725c,
+        surface ? (i % 3 ? 0x3c3b39 : 0x766d60) : i % 3 ? 0x51483f : 0x85725c,
         0.77,
-        { drag: 1.82, rise: rand(2, 6) * speed },
+        { groundY, drag: 1.82, rise: rand(1.8, 4.1) * speed, grow: 1.12 },
       );
     }
-    // Glancing hits carry dirt forward. Steep hits throw a taller crown.
-    for (let i = 0; i < 15 * count * earth; i++) {
-      const v = jet(rand(12, 32) * (1 - 0.38 * steep), rand(10, 40) * (0.44 + steep), rand(16, 42));
-      for (let j = 1; j <= 9; j++) {
-        const f = j / 9;
-        puff(
-          ground,
-          v.clone().multiplyScalar(f),
-          (9 - 6 * f) * scale,
-          (rand(1.5, 3.3) - f * 0.4) * duration,
-          f * 0.08,
-          0x735946,
-          0.76,
-          { drag: 1.16, rise: 1.2 * speed },
-        );
+    // Secondary wisps shed from the column as the hot core cools.
+    for (let i = 0; i < 12 * count; i++) {
+      puff(
+        center,
+        jet(rand(1, 8), rand(3, 10), rand(1, 8)),
+        rand(9, 17) * scale,
+        rand(10, 17) * duration,
+        rand(0.4, 2.6),
+        surface ? 0x5d5e60 : 0x97806a,
+        0.37,
+        { groundY, drag: 1.36, rise: rand(1, 2.8) * speed, height: 1.43, drift: 0.32 },
+      );
+    }
+    // Overlapping sections form outward arcs of earth. A slower base
+    // feeds each fan as the leading edge breaks apart and falls away.
+    if (earth) {
+      const height = scale ** 0.7;
+      const rays = Math.ceil(16 + 9 * count);
+      for (let i = 0; i < rays; i++) {
+        const a = (tau * (i + rand(-0.22, 0.22))) / rays;
+        const inner = Math.random() < 0.26;
+        const thickness = rand(0.34, 1.33);
+        const shade = Math.random() < 0.57 ? 0x56402e : 0x644934;
+        const spread = inner ? rand(3, 10) : rand(16, 31);
+        const lift = (inner ? rand(42, 69) : rand(23, 54)) * (0.94 + 0.21 * steep);
+        for (let j = 1; j <= 20; j++) {
+          const t = (j + rand(-0.36, 0.36)) / 20;
+          const out = spread * t;
+          const v = new T.Vector3(Math.cos(a) * out + rand(-1, 1), lift * t, Math.sin(a) * out + rand(-1, 1))
+            .addScaledVector(axis, drift * 13 * t)
+            .multiplyScalar(height);
+          puff(
+            ground,
+            v,
+            (10.2 - 9.1 * t) * height * thickness * rand(0.68, 1.21),
+            3.5,
+            0.04 + 0.23 * (1 - t),
+            shade,
+            0.94,
+            { groundY, grit: height, height: height * rand(10, 17) },
+          );
+        }
       }
     }
-    const amount = Math.min(chips.instanceMatrix.count, Math.ceil(102 * count));
-    fragments.splice(0, Math.max(0, fragments.length + amount - chips.instanceMatrix.count));
+    const amount = Math.min(
+      chips.instanceMatrix.count - fragments.length,
+      Math.ceil((surface ? 126 : 102) * count),
+    );
     for (let i = 0; i < amount; i++) {
       fragments.push({
-        origin: earth > 0.5 && i % 3 ? ground : center,
+        origin: earth && i % 3 ? ground : center,
+        surface,
         groundY,
         age: rand(-0.11, 0),
         v: jet(rand(3, 26), rand(6, 32) * (0.6 + steep), rand(12, 35)),
-        size: rand(0.035, 0.3) * scale,
-        hot: Math.random() < 0.35 * flame ? rand(0.25, 1.05) * duration : 0,
+        size: rand(0.035, surface ? 0.147 : 0.3) * scale,
+        hot: Math.random() < (surface ? 0.84 : 0.35 * flame) ? rand(0.25, 1.05) * duration : 0,
       });
     }
   }
   function update(dt, wind) {
     flashAge += dt;
     light.intensity *= Math.exp(-dt * (flashAge < 0.14 ? 9 : 6));
-    smoke.mesh.count = fire.mesh.count = chips.count = 0;
+    earthFan.mesh.count = smoke.mesh.count = fire.mesh.count = chips.count = 0;
     for (let i = fragments.length - 1; i >= 0; i--) {
       const f = fragments[i],
         t = (f.age += dt);
@@ -310,15 +378,22 @@ export function createBlast(scene) {
       }
       if (t < f.hot) {
         const size = (f.size + 0.07) * 4;
-        fire.put(pos, size, size, ember, t / f.hot, 1 - t / f.hot);
+        const glow = 1 - t / f.hot;
+        fire.put(pos, size, size, f.surface ? spark : ember, t / f.hot, glow);
+        if (f.surface && glow > 0.25) {
+          tail.copy(pos).addScaledVector(f.v, -0.007);
+          tail.y += 0.14 * t;
+          fire.put(tail, size * 0.64, size * 0.64, ember, t / f.hot, glow * 0.5);
+        }
       }
       matrix
         .makeRotationX(t * 11 + i)
         .scale(posScale.set(f.size * 0.71, f.size, f.size * 1.54))
         .setPosition(pos);
+      chips.setColorAt(chips.count, f.surface ? alloy : soil);
       chips.setMatrixAt(chips.count++, matrix);
     }
-    if (chips.count) chips.instanceMatrix.needsUpdate = true;
+    if (chips.count) chips.instanceColor.needsUpdate = chips.instanceMatrix.needsUpdate = true;
     for (let i = puffs.length - 1; i >= 0; i--) {
       const p = puffs[i],
         t = (p.age += dt);
@@ -328,21 +403,52 @@ export function createBlast(scene) {
         puffs.splice(i, 1);
         continue;
       }
+      if (p.grit) {
+        pos.copy(p.origin).addScaledVector(p.v, t);
+        pos.y -= 19 * p.grit * t * t;
+        if (pos.y < p.groundY - p.height) {
+          puffs.splice(i, 1);
+          continue;
+        }
+        const width = p.size * (0.42 + 0.67 * Math.sqrt(t));
+        const opacity = p.opacity * (1 - T.MathUtils.smoothstep(t, 0.74, 3.25));
+        earthFan.put(pos, width, p.height * Math.min(1.5, 0.42 + t), p, age, opacity);
+        continue;
+      }
       pos.copy(p.origin).addScaledVector(p.v, (1 - Math.exp(-p.drag * t)) / p.drag);
       pos.y += p.rise * t;
-      pos.x += wind.x * t * age * 0.38;
-      pos.z += wind.z * t * age * 0.38;
-      const size = p.size * (0.22 + 0.78 * Math.sqrt(age) + 0.16 * (1 - Math.exp(-t * 7)));
-      const fade = p.opacity * (1 - T.MathUtils.smoothstep(age, 0.23, 1));
+      const carry = p.drift * t * (1 - Math.exp(-t * 0.62));
+      pos.x += wind.x * carry;
+      pos.z += wind.z * carry;
+      // Initial expansion is wall-clock based. Extending smoke life must
+      // not slow the first burst or leave a frozen disk at the end.
+      const size = p.size * (0.22 + 0.56 * (1 - Math.exp(-t * 3.9)) + p.grow * Math.sqrt(age) * 0.61);
+      const fade =
+        p.opacity *
+        (p.glow ? 1 : T.MathUtils.smoothstep(t, 0, 0.11)) *
+        (1 - T.MathUtils.smoothstep(age, p.glow ? 0.23 : 0.09, 1)) *
+        (p.glow ? 1 : 1 - 0.61 * age);
+      if (fade < 0.001) continue;
       (p.glow ? fire : smoke).put(pos, size, size * p.height, p, age, fade);
     }
     fire.flush();
     smoke.flush();
+    earthFan.flush();
   }
+  const tail = new T.Vector3(),
+    alloy = new T.Color(2.2, 2.6, 3.0),
+    soil = new T.Color(1, 1, 1);
+  const spark = { tint: new T.Color(0xffda85), intensity: 16, seed: 1, spin: 0.5 };
   const posScale = new T.Vector3();
   const ember = { tint: new T.Color(0xff8531), intensity: 9, seed: 0, spin: 1 };
   function clear() {
-    puffs.length = fragments.length = chips.count = fire.mesh.count = smoke.mesh.count = 0;
+    puffs.length =
+      earthFan.mesh.count =
+      fragments.length =
+      chips.count =
+      fire.mesh.count =
+      smoke.mesh.count =
+        0;
     light.intensity = 0;
   }
   return { muzzle, impact, update, clear };

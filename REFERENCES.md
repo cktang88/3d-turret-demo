@@ -107,3 +107,9 @@ The workshop review against the benchmark and turret photographs flagged bright 
 - [GPU Gems 2, Terrain Rendering Using GPU-Based Geometry Clipmaps](https://developer.nvidia.com/gpugems/gpugems2/part-i-geometric-complexity/chapter-2-terrain-rendering-using-gpu-based-geometry) describes smooth viewer-relative transitions. See [vegetation references](VEGETATION_REFERENCES.md) for plant placement and distance fades.
 - [GPU Gems 2, Accurate Atmospheric Scattering](https://developer.nvidia.com/gpugems/gpugems2/part-ii-shading-lighting-and-shadows/chapter-16-accurate-atmospheric-scattering) informed the height-dependent haze. The shader approximates the integrated density of a dust layer between viewer and ground. [Airflow sources](AIR_REFERENCES.md) cover projectile shadowgraphs and refraction.
 - [Mapbox Delaunator](https://github.com/mapbox/delaunator) supplies triangulation and half-edge adjacency for locally refined terrain. The raised rim, compaction and depression shapes in [crater.js](src/crater.js) are procedural game effects. The shell collision query follows the triangles. Other physics bodies retain their separate collision model.
+
+## Target contacts and ground impact review
+
+- [Vehicle photographs and model notes](VEHICLE_REFERENCES.md), [crater photo review](CRATER_REVIEW.md) and [plume rendering notes](SMOKE_REFERENCES.md).
+- Three.js [Raycaster](https://threejs.org/docs/pages/Raycaster.html) and [Box3](https://threejs.org/docs/pages/Box3.html) informed swept contact tests and separate blast proximity checks. [DecalGeometry](https://threejs.org/docs/pages/DecalGeometry.html) clips scorch marks to the struck surface.
+- The buildings are original industrial scenes. Resistance tiers, through-shot slowdown, aim assistance, smoke duration and terrain response are gameplay choices. Photographs guided appearance only.
