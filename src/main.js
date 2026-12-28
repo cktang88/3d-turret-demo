@@ -454,9 +454,9 @@ function fire() {
     .normalize();
   const speed = v0Real * (1 + B.gauss() * B.PHYS.SIGMA_V * (1 + state.temp / 200));
   _dir.multiplyScalar(speed);
-  const mesh = createShell(mode);
+  const mesh = createShell(mode, state.caliber);
   mesh.scale.setScalar(state.caliber / 2400);
-  mesh.scale.z *= 1.37;
+  mesh.scale.z *= mesh.userData.aspect / 2.5;
   mesh.position.copy(origin);
   scene.add(mesh);
   const tc = target?.alive
@@ -1281,7 +1281,7 @@ function updateCamera(dt) {
     rig.update(dt, {
       pos: followShot.mesh.position,
       exitAge: followShot.slowExit ? followShot.screenAge : null,
-      scale: followShot.mesh.scale.x,
+      scale: followShot.mesh.scale.x * Math.sqrt(followShot.mesh.userData.aspect / 3.5),
       vel: _followVel.set(followShot.vel.x, followShot.vel.y, followShot.vel.z),
     });
   else if (rig.mode === 'plot') rig.update(dt, { points: state.trailPts });

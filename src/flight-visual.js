@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { shellProfile } from './shell-profile.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
@@ -43,20 +44,31 @@ function finish(ctx, w, h) {
     ctx.globalAlpha = Math.random() * 0.44;
     ctx.fillRect(x, y, 1 + Math.random() * 3, Math.random() ** 4 * 74 + 2);
   }
-  ctx.globalAlpha = 0.79;
-  for (let i = 0; i < 4; i++) {
-    const x = 22 + i * 256;
-    ctx.fillStyle = '#343029';
-    ctx.font = 'bold 46px monospace';
-    ctx.fillText('TL / 07', x, 430);
-    ctx.font = 'bold 29px monospace';
-    ctx.fillText('LOT  064-09', x, 470);
-    for (let j = 0; j < 16; j++) ctx.fillRect(x + j * 12, 492, 3, j % 4 ? 6 : 14);
-  }
 }
-export function createShell(mode) {
-  wear ??= canvasTexture(1024, 768, finish);
 
+function paintRound(ctx, w, h, profile) {
+  ctx.drawImage(wear.image, 0, 0);
+  ctx.fillStyle = '#161914';
+  ctx.globalAlpha = 0.92;
+  ctx.textAlign = 'center';
+  for (let i = 0; i < 3; i++) {
+    ctx.save();
+    ctx.translate(256 + i * 256, 482);
+    ctx.rotate(-Math.PI / 2);
+    ctx.font = 'bold 60px monospace';
+    ctx.fillText(profile.stencil, 0, 4, 128);
+    ctx.font = 'bold 32px monospace';
+    ctx.fillText(profile.code, 0, 43, 126);
+    for (let j = 0; j < 16; j++) ctx.fillRect(-62 + j * 8, 55, 3, j % 4 ? 6 : 14);
+    ctx.restore();
+  }
+  ctx.globalAlpha = 0.46;
+  ctx.fillStyle = '#393631';
+  for (let i = 0; i < 1200; i++) ctx.fillRect(Math.random() * w, 400 + Math.random() * 112, Math.random() * 9, 1);
+}
+export function createShell(mode, caliber = 60) {
+  const profile = shellProfile(mode, caliber);
+  wear ??= canvasTexture(1024, 768, finish);
   // Engraved driving band. Wrap an integer number of diagonal impressions.
   scoring ??= canvasTexture(1536, 128, (ctx, w, h) => {
     ctx.fillStyle = '#b2a08a';
@@ -77,17 +89,21 @@ export function createShell(mode) {
     }
   });
   const group = new T.Group();
+  group.userData.aspect = profile.aspect;
+  group.name = profile.code;
   const standard = (color, metalness, roughness) => new T.MeshStandardMaterial({ color, metalness, roughness });
-  const casing = standard(mode === 'burst' ? '#934326' : '#6b755f', 0.48, 0.51);
-  casing.map = wear;
-  casing.bumpMap = wear;
-  casing.bumpScale = 0.009;
+  const body = standard(profile.paint, 0.43, 0.49);
+  // The stamped surface is unique to this shot. Release it with its material.
+  body.map = canvasTexture(1024, 768, (ctx, w, h) => paintRound(ctx, w, h, profile));
+  body.addEventListener('dispose', () => body.map.dispose());
+  body.bumpMap = wear;
+  body.bumpScale = 0.009;
   const steel = standard('#59585a', 0.85, 0.29);
-  const alloy = standard('#e89c5d', 0.68, 0.44);
+  const alloy = standard('#b6774b', 0.68, 0.44);
   alloy.map = alloy.bumpMap = scoring;
   alloy.bumpScale = 0.022;
   const graphite = standard('#282828', 0.65, 0.41);
-  const stripe = standard('#efb950', 0.27, 0.59);
+  const stripe = standard(profile.burst ? '#e2ca91' : '#ce9a45', 0.27, 0.59);
   stripe.map = wear;
   // All profiles run from the recessed base toward the nose, along local -Z.
   function turn(material, profile) {
@@ -98,68 +114,105 @@ export function createShell(mode) {
     for (let i = 0; i < uv.count; i++)
       uv.setY(
         i,
-        material === alloy ? (points[i % points.length].y + 2.22) / 0.55 : 0.5 + points[i % points.length].y / 6,
+        material === alloy
+          ? (points[i % points.length].y - points[0].y) / (points.at(-1).y - points[0].y)
+          : 0.5 + points[i % points.length].y / 6,
       );
     const obj = new T.Mesh(geo, material);
     obj.rotation.x = -Math.PI / 2;
     group.add(obj);
   }
-  turn(casing, [
-    [0.85, -2.88],
-    [0.91, -2.86],
-    [1.14, -2.22],
-    [1.15, -2.15],
-    [1.15, 0.62],
-    [1.141, 0.83],
-    [1.11, 1.09],
-    [1.05, 1.34],
-    [0.96, 1.59],
-    [0.84, 1.84],
-    [0.696, 2.08],
-    [0.52, 2.33],
-    [0.3, 2.57],
-    [0, 2.85],
+  const { heel, shoulder, bands, bandHeight, burst } = profile;
+  const neck = burst ? 0.42 : 0.29;
+  const joint = burst ? 2.43 : 2.27;
+  const curve = [
+    [heel, -2.89],
+    [heel + 0.01, -2.81],
+    [1.145, -2.27],
+    [1.15, -2.23],
+    [1.15, shoulder],
+  ];
+  for (let i = 1; i <= 20; i++) {
+    const t = i / 20;
+    curve.push([1.15 - (1.15 - neck) * Math.pow(t, burst ? 2.32 : 1.58), shoulder + t * (joint - shoulder)]);
+  }
+  turn(body, curve);
+  // Flat, sooted rear face and recessed concentric machining marks.
+  turn(graphite, [
+    [0, -2.94],
+    [heel * 0.51, -2.94],
+    [heel * 0.55, -2.98],
+    [heel * 0.88, -2.98],
+    [heel * 0.91, -3],
+    [heel * 0.95, -3],
+    [heel, -2.955],
+    [heel, -2.89],
   ]);
-  function ring(material, y, r, h, bevel = 0.018) {
-    turn(material, [
-      [r - bevel, y],
-      [r, y + bevel],
-      [r, y + h - bevel],
-      [r - bevel, y + h],
+  turn(steel, [
+    [heel * 0.63, -2.98],
+    [heel * 0.64, -2.99],
+    [heel * 0.69, -2.99],
+    [heel * 0.7, -2.98],
+  ]);
+  turn(graphite, [
+    [1.14, -2.255],
+    [1.17, -2.232],
+    [1.17, -2.2 + bandHeight],
+    [1.145, -2.179 + bandHeight],
+  ]);
+  const bandStep = bandHeight / bands;
+  for (let i = 0; i < bands; i++) {
+    const bottom = -2.22 + i * bandStep;
+    turn(alloy, [
+      [1.165, bottom],
+      [1.2, bottom + 0.012],
+      [1.2, bottom + bandStep - 0.021],
+      [1.165, bottom + bandStep - 0.009],
     ]);
   }
-  ring(graphite, -2.245, 1.178, 0.59);
-  ring(alloy, -2.215, 1.206, 0.52);
-  ring(stripe, 0.21, 1.158, 0.2, 0.008);
-  ring(stripe, 0.45, 1.158, 0.05, 0.008);
-  ring(steel, 0.64, 1.16, 0.076, 0.012);
-  turn(steel, [
-    [0.584, 2.251],
-    [0.597, 2.27],
-    [0.433, 2.51],
-    [0.239, 2.795],
-    [0.173, 2.909],
-    [0.107, 2.977],
-    [0, 3],
-  ]);
-  turn(graphite, [
-    [0, -2.99],
-    [0.465, -2.99],
-    [0.49, -2.968],
-    [0.54, -2.968],
-    [0.561, -3],
-    [0.81, -3],
-    [0.892, -2.94],
-    [0.946, -2.78],
-    [0.953, -2.63],
-    [0.936, -2.6],
-  ]);
-  turn(graphite, [
-    [0.575, -3],
-    [0.586, -3.01],
-    [0.785, -3.01],
-    [0.8, -3],
-  ]);
+  function stripeAt(y, h) {
+    turn(stripe, [
+      [1.15, y],
+      [1.155, y + 0.005],
+      [1.155, y + h - 0.005],
+      [1.15, y + h],
+    ]);
+  }
+  stripeAt(shoulder - 0.22, burst ? 0.13 : 0.075);
+  if (burst) stripeAt(shoulder - 0.31, 0.047);
+  if (profile.bands === 3) stripeAt(shoulder - 0.52, 0.037);
+
+  if (burst) {
+    // Short, broad cap with a dark collar and flat insert.
+    turn(graphite, [
+      [neck, joint],
+      [0.431, 2.46],
+      [0.43, 2.55],
+      [0.39, 2.59],
+    ]);
+    turn(steel, [
+      [0.39, 2.59],
+      [0.36, 2.75],
+      [0.276, 2.932],
+      [0.209, 2.984],
+      [0.139, 2.984],
+    ]);
+    turn(graphite, [
+      [0.139, 2.984],
+      [0.127, 3],
+      [0, 3],
+    ]);
+  } else {
+    const point = profile.bands === 1 ? 0.04 : profile.bands === 2 ? 0.1 : 0.16;
+    turn(steel, [
+      [neck, joint],
+      [neck - 0.007, 2.32],
+      [point + 0.06, 2.76],
+      [point, 2.947],
+      [point * 0.65, 2.99],
+      [0, 3],
+    ]);
+  }
   return group;
 }
 
