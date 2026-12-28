@@ -327,6 +327,7 @@ function reload() {
   state.trigger = false;
   if (state.reload > 0 || state.rounds === state.magazine) return;
   state.reload = B.magazineRefill(state.caliber, state.magazine);
+  sound.load('reload', state);
   state.queued = false;
   announce('RELOADING');
   refreshUI();
@@ -499,6 +500,7 @@ function fire() {
   if (state.caliber <= 80) ejectCase(state.caliber);
   state.rounds--;
   state.cycle = mode === 'focused' ? state.build.cooldownS : state.build.burstCooldownS;
+  if (state.rounds) sound.load('cycle', state);
   state.temp = Math.min(
     100,
     state.temp + (mode === 'focused' ? state.build.heatPerShot : state.build.burstHeatPerShot),
@@ -1332,6 +1334,8 @@ function update(dt) {
     state.temp < B.PHYS.HEAT_LOCK
   )
     requestFire();
+  const prevYaw = state.yaw,
+    prevPitch = state.pitch;
   const desiredYaw = state.manual ? state.manualYaw : state.aim?.yaw;
   const desiredPitch = state.manual ? state.manualPitch : state.aim?.pitch;
   if ((state.manual || (target?.alive && state.aim)) && desiredYaw !== undefined) {
@@ -1361,6 +1365,7 @@ function update(dt) {
     const aligned = state.manual || (Math.abs(errYaw) < yawGate && Math.abs(errPitch) < pitchGate);
     if (state.queued && state.cycle === 0 && state.reload === 0 && settled && aligned) fire();
   }
+  sound.mechanics(state, (state.yaw - prevYaw) / dt, (state.pitch - prevPitch) / dt);
   for (let i = state.shots.length - 1; i >= 0; i--) {
     const shot = state.shots[i];
     // Ease into the last few metres in slow motion so the approach reads on screen.

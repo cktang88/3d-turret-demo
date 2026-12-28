@@ -1,3 +1,4 @@
+import { motorMix, loadingSequence, consumeCue } from './mechanics.js';
 import { $, icon } from './interface.js';
 
 // A brief N-shaped pressure pulse with scattered, decaying reflections.
@@ -30,9 +31,12 @@ export function createSound() {
     flight = false;
   const clips = {},
     playing = new Set();
-  const names = ['report', 'air', 'strike'];
+  const motors = new Map(),
+    decoded = {};
+  let loading;
+  const names = ['report', 'air', 'strike', 'elevation', 'traverse', 'hoist', 'ram', 'breech', 'feed'];
   const data = names.map((n) =>
-    fetch('/audio/' + n + '.mp3')
+    fetch('/audio/' + n + (['report', 'air', 'strike'].includes(n) ? '.mp3' : '.wav'))
       .then((r) => r.arrayBuffer())
       .catch(() => null),
   );
@@ -64,6 +68,7 @@ export function createSound() {
       clips.crack.copyToChannel(samples, 0);
       names.forEach((name, i) => {
         clips[name] = data[i].then((bytes) => bytes && ctx.decodeAudioData(bytes)).catch(() => null);
+        clips[name].then((buffer) => (decoded[name] = buffer));
       });
     }
     if (!paused && ctx.state === 'suspended') ctx.resume();
@@ -133,7 +138,50 @@ export function createSound() {
     src.start();
     return true;
   }
+  function motor(name, mix) {
+    if (!ctx || !decoded[name]) return;
+    let node = motors.get(name);
+    if (!mix) {
+      if (node) {
+        node.level.gain.setTargetAtTime(0, ctx.currentTime, 0.045);
+        node.src.stop(ctx.currentTime + 0.21);
+        motors.delete(name);
+      }
+      return;
+    }
+    if (!node) {
+      const src = ctx.createBufferSource(),
+        level = ctx.createGain();
+      src.buffer = decoded[name];
+      src.loop = true;
+      src.playbackRate.value = mix.rate;
+      level.gain.value = 0;
+      src.connect(level).connect(bus);
+      playing.add(src);
+      src.onended = () => {
+        playing.delete(src);
+        src.disconnect();
+        level.disconnect();
+      };
+      src.start();
+      node = { src, level };
+      motors.set(name, node);
+    }
+    node.level.gain.setTargetAtTime(mix.gain, ctx.currentTime, 0.035);
+    node.src.playbackRate.setTargetAtTime(mix.rate, ctx.currentTime, 0.05);
+  }
   return {
+    load(kind, state) {
+      loading = { kind, cues: loadingSequence(kind, state.caliber, state.feed, state[kind]) };
+    },
+    mechanics(state, yaw, pitch) {
+      motor('traverse', motorMix(yaw, state.driveYaw.omegaMax, state.caliber));
+      motor('elevation', motorMix(pitch, state.driveElev.omegaMax, state.caliber));
+      if (!loading) return;
+      const cue = consumeCue(loading.cues, state[loading.kind]);
+      if (cue) play(cue.name, cue.gain, cue.rate);
+      if (!loading.cues.length) loading = null;
+    },
     shot(caliber) {
       play('report', 1.65, Math.max(0.63, Math.min(1.45, (60 / caliber) ** 0.22)));
     },
@@ -164,6 +212,8 @@ export function createSound() {
     },
     clear() {
       generation++;
+      motors.clear();
+      loading = null;
       wind = null;
       flight = false;
       for (const src of playing) src.stop();
