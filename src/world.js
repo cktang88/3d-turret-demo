@@ -106,7 +106,7 @@ function particles(scene) {
 }
 
 export async function world(renderer, scene, camera) {
-  const { land, detail, height, dome, haze } = await valley(scene);
+  const { land, detail, height, dome, haze, landing } = await valley(scene);
   scene.add(new T.HemisphereLight(0xc7dbff, 0xf6cdab, 1.34));
   detail.visible = false;
   // Capture only the near field for indirect lighting. The dense terrain
@@ -173,7 +173,7 @@ export async function world(renderer, scene, camera) {
     resize(w, h) {
       composer.setSize(w, h);
     },
-    draw(mode, impact, shot, paused, footprint) {
+    draw(mode, impact, shot, paused, footprint, predicted) {
       land.userData.footprint.value = footprint;
       const flight = mode === 'follow' ? shot : null;
       const atMuzzle = flight?.slowExit && flight.screenAge < 1.8;
@@ -181,15 +181,12 @@ export async function world(renderer, scene, camera) {
       const map = mode === 'map';
       const close = (mode === 'aim' || atMuzzle) && camera.position.length() < 50;
       land.visible = !map;
-      detail.visible = close || mode === 'impact';
+      landing.update(mode === 'impact' ? impact : mode === 'follow' ? predicted : null, camera);
+      detail.visible = close;
       if (mode === 'impact' && impact) {
         land.userData.impact.set(impact.x, impact.z);
-        detail.position.set(impact.x, height(impact.x, impact.z), impact.z - 10);
-        detail.scale.setScalar(1.25);
       } else {
         land.userData.impact.set(1e6, 1e6);
-        detail.position.set(0, 0, 0);
-        detail.scale.setScalar(1);
       }
       dome.visible = !map;
       scene.background = map ? mapColor : null;

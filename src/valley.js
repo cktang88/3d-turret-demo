@@ -1,3 +1,4 @@
+import { landingScrub } from './landing-scrub.js';
 import { scrubBelt, stationSpacing, stationStart } from './range-corridor.js';
 import { outposts } from './outposts.js';
 import * as T from 'three';
@@ -394,7 +395,9 @@ export async function valley(scene) {
   const height = heights(new Int16Array(buffer));
   const land = surface(height, maps),
     detail = scatter(height, boulder.scene, plant.scene);
-  land.add(outposts(height), scrubBelt(height));
+  const belt = scrubBelt(height);
+  const landing = landingScrub(height, belt, plant.scene, boulder.scene);
+  land.add(outposts(height), belt, landing.group);
   scene.add(land, detail);
   sky.mapping = T.EquirectangularReflectionMapping;
   // Clamp the tiny solar disc before convolution. Direct sunlight is provided
@@ -450,5 +453,5 @@ export async function valley(scene) {
   scene.environmentRotation.y = -0.98;
   const haze = new T.FogExp2(0x9eacc1, 0.000109);
   scene.fog = haze;
-  return { dome, haze, height, land, detail };
+  return { dome, haze, height, land, detail, landing };
 }
