@@ -46,3 +46,11 @@ Magazine capacity trades more shots for a longer refill. Changing capacity does 
 The workshop panel lists the derived stats for the current design. Extreme designs are allowed and the equations explain why they are terrible.
 
 See [PLAN.md](PLAN.md) for scope and [RESEARCH.md](RESEARCH.md) for tooling notes.
+
+## Mechanical audio and impact detail
+
+Tap **WASD** after selecting a target to hear the traverse motor and hydraulic elevation drive independently. Their pitch follows movement. **R** starts a refill when ammunition is missing. Heavy guns also play a hoist, ram and breech sequence between shots. Fast service skips intermediate sounds. All effects share the volume, pause and mute controls.
+
+Five visual families have different proportions, base contours and bands. Focused and burst variants have separate profiles and markings. The camera and wake adapt to the selected shape. These visual differences do not change the flight equations.
+
+At launch the game traces a copy of the shot to locate the landing area. Seeded shrubs, rocks and thorn trees give the descent a sense of scale. The impact renderer uses speed, bore, shot mode and local ground angle to vary the flash, debris, sound and cloud. The last eight ground hits leave raised rims and shaded depressions. Depth is an artistic effect. The underlying terrain and collision surface remain unchanged.

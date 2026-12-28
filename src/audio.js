@@ -179,7 +179,7 @@ export function createSound() {
       motor('elevation', motorMix(pitch, state.driveElev.omegaMax, state.caliber));
       if (!loading) return;
       const cue = consumeCue(loading.cues, state[loading.kind]);
-      if (cue) play(cue.name, cue.gain, cue.rate);
+      if (cue && (!state.fastService || !loading.cues.length)) play(cue.name, cue.gain, cue.rate);
       if (!loading.cues.length) loading = null;
     },
     shot(caliber) {

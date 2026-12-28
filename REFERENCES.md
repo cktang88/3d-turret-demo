@@ -39,7 +39,7 @@ These are links to archival references. The game uses original effects. Individu
 - [Afghanistan, 2009](https://commons.wikimedia.org/wiki/File:Firing_rounds_with_an_M777_Howitzer_Afghanistan_2009.jpg) informed the brief white core and two amber lobes of the muzzle flash.
 - [US Marine Corps M777A2](https://commons.wikimedia.org/wiki/File:United_States_Marine_Corps_M777A2-155mm-howitzer.jpg), [Kandahar, 2009](https://commons.wikimedia.org/wiki/File:Flares_fired_by_M777_howitzers_to_illuminate_during_Operation_Tora_Arwa_V_in_the_Kandahar_province_Aug._2_2009.jpg) and [3rd Cavalry Regiment](https://commons.wikimedia.org/wiki/File:3rd_Cavalry_Regiment_m777_howitzer.jpg) informed the paired smoke clouds, dust spread and light falloff.
 - [Mosul archival footage, November 2016](https://commons.wikimedia.org/wiki/File:Coalition_airstike_destroys_an_ISIS_headquarters_building_near_Mosul,_Iraq_November_2016.webm). The 3–7 second interval and later plume informed the timing of the flash, expanding debris and lingering dust. The footage depicts a different kind and scale of event.
-- The three sounds in `public/audio` are original effects generated with Sound, trimmed and encoded as MP3. [audio.js](src/audio.js) mixes them in Web Audio.
+- The three MP3s in `public/audio` are original effects generated with Sound. The six mechanical WAVs use original Sound recordings of a geared winch, hydraulic lift, belt latch and heavy loading mechanism. The drive loops are crossfaded. Hoist, ram and breech transients were separated so each follows the simulation clock. [audio.js](src/audio.js) mixes them in Web Audio.
 
 ## Proving grounds and range scenery
 
