@@ -111,7 +111,7 @@ function plumeBatch(scene, noise, glow, grit = false) {
           float streak=texture2D(noiseTex,coord*vec2(2.,.25)+shape.z).r;
           float mass=body+1.17*(grain-.5)+1.58*(grit-.5)+1.12*(streak-.5)-.5*coord.y;
           alpha*=smoothstep(.39,.75,mass);
-          float light=clamp(.69+.38*coord.y+.48*grain+.49*grit-.32*body,.38,1.58);
+          float light=clamp(.58+.29*coord.y+.43*grain+.40*grit-.32*body,.38,1.58);
           vec3 c=tint*light;
         #elif defined(FLAME)
           vec3 c=tint*mix(.18,1.2,smoothstep(.17,1.18,body));
@@ -331,7 +331,7 @@ export function createBlast(scene) {
         const inner = Math.random() < 0.26;
         const thickness = rand(0.45, 1.7);
         const shade =
-          Math.random() < bed.carbonate * 0.45 ? bed.chalk : inner || Math.random() < 0.34 ? bed.loam : bed.sand;
+          Math.random() < bed.carbonate * 0.23 ? bed.chalk : inner || Math.random() < 0.34 ? bed.loam : bed.sand;
         const spread = inner ? rand(3, 10) : rand(16, 31);
         const lift = (inner ? rand(42, 69) : rand(23, 54)) * (0.94 + 0.21 * steep);
         for (let j = 1; j <= 20; j++) {
@@ -363,7 +363,7 @@ export function createBlast(scene) {
             (10.5 - 7.3 * t) * height * thickness * rand(0.5, 1.4),
             3.5,
             0.04 + 0.23 * (1 - t),
-            t > 0.62 && Math.random() < 0.42 ? bed.fines : shade,
+            t > 0.68 && Math.random() < 0.2 ? bed.fines : shade,
             rand(0.32, 0.74),
             { groundY, grit: height, height: height * rand(6, 14) * (1 - 0.45 * t) },
           );
