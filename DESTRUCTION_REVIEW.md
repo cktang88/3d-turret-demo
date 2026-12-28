@@ -32,3 +32,9 @@ The following non-graphic photographs were inspected for shape, material and com
 - **Hangar.** The fallen numbered gable preserves the identity of the structure. The flattened roof still resembles a stack of regular panels. One standing corner, a sloping section of roof and exposed bent framing would add height variation. In the detail views, the uniformly dark outline and continuous gap down the door seam draw attention away from the torn metal.
 
 The test had a terrain shader error. Ground contact and ground shadows need another look in a corrected render.
+
+## Follow-up review
+
+The rerun rendered terrain and ground shadows correctly after the shader fix. The reviewer checked the hangar from both sides and found no major clipping or unsupported debris in the revised captures. Folded tabs interrupt the opening, the back of the wall is shaded, and a standing corner rises above the fallen roof ribs. The tank retains wheels on the hull and a warped belt reaches the ground. Pale jets still have visible grain when magnified.
+
+The reviewer also flagged a long intact depot panel and clustered loose wheels. The final pass segmented the masonry courses, spread loose wheels along the vehicle and added patches of oxidized color. The game uses procedural motion and may show intersecting pieces. Geometry tests exercise all six models. For the visual review, controlled hits isolate individual effects and an additional live shot verifies the normal firing and report path.

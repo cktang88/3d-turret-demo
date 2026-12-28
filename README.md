@@ -57,6 +57,12 @@ Seeded shrubs, rocks and thorn trees stream around the camera across the range, 
 
 The ground blends three offset texture samples and several scales of soil detail. Camera-relative vegetation extends across the basin. See [terrain references](REFERENCES.md#terrain-vegetation-and-air), [vegetation references](VEGETATION_REFERENCES.md) and [flight camera references](AIR_REFERENCES.md).
 
-### Target inspection
+### Target inspection and destruction
 
-Open the target list and choose **Inspect** to orbit a target, including a cleared one. The shot report distinguishes surface contacts from nearby burst damage. Automatic aim groups shots more tightly than manual fire, with one tenth the angular and velocity variation. Focused rounds that clear the game's through-shot threshold continue with reduced speed. A through-shot scores one contact per model, treating its interior as a single obstacle. Scorch marks indicate contact and the terrain deforms where a shot reaches soil. Vehicles and buildings retain their geometry after damage.
+Open the target list and choose **Inspect** to orbit any target, including a cleared one. **V** opens the selected target. After a hit, **Shot report → Inspect damage** returns to the affected target even if the range has already selected the next one. **Contact** or **Entry** and **Exit** take the camera to the original points of impact when available. A falling panel may move away from that location.
+
+- A stopped shot leaves a recessed solid dent. A local breach cuts a short opening. A through-shot removes triangles across the model, leaves a wider opening on the far side and continues with reduced speed. Later shots can fly through clear gaps or strike displaced parts. Burst damage can shake or collapse sections without direct contact.
+- Wall bays lean and fall as they take damage. Roof sections buckle and settle into debris. Vehicle panels can separate, wheels shift, a loose belt folds and the turret can tip. Damage persists until **Reset** or a reload. Ground strikes deform the soil independently.
+- The four buildings and two vehicles are destructible targets. Background scenery remains decorative. Animated sections and fragments may overlap. The game uses fictional resistance tiers, one scored contact per model per shot and procedural collapse animations. It does not solve structural loads or predict real material failure. Automatic aim uses one tenth the angular and velocity variation of manual fire.
+
+See [damage reference photographs and review](DESTRUCTION_REVIEW.md) and [soil and terrain sources](REFERENCES.md).

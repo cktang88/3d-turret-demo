@@ -118,3 +118,7 @@ The workshop review against the benchmark and turret photographs flagged bright 
 
 - [USDA NRCS Casa Grande series](https://soilseries.sc.egov.usda.gov/OSD_Docs/C/CASA_GRANDE.html) describes light yellowish brown fine sandy loam over pale brown loam and blocky sandy clay loam. The dry colors inform the coarse earth and fine dust.
 - [USDA NRCS Superstition series](https://soilseries.sc.egov.usda.gov/OSD_Docs/S/SUPERSTITION.html) describes light brown sand with gravel and soft calcium carbonate accumulations, with pink sand at depth. The fictional basin varies the amount of lighter material by patch and cut depth. Particle shades, dispersion and the depth transition are artistic approximations.
+
+### Destruction
+
+[Wreck and masonry photographs, critique and follow-up](DESTRUCTION_REVIEW.md) document the art direction for all six target models. The current implementation cuts the damaged mesh directly and uses vertex colors for scorching. The decal reference above applies to the previous build.

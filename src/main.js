@@ -241,11 +241,11 @@ function inspectBreach(back) {
 }
 $('entry-view').onclick = () => inspectBreach(false);
 $('exit-view').onclick = () => inspectBreach(true);
-function nextTarget() {
+function nextTarget(keepView = false) {
   for (let offset = 1; offset <= targets.length; offset++) {
     const id = (state.selected + offset) % targets.length;
     if (targets[id].alive) {
-      selectTarget(id);
+      selectTarget(id, keepView === true);
       return;
     }
   }
@@ -624,7 +624,7 @@ function hit(target, damage, point) {
 
     scatterTarget(target, point);
     announce(`${target.name} CLEARED +150`);
-    if (target.id === state.selected) nextTarget();
+    if (target.id === state.selected) nextTarget(true);
     if (targets.every((item) => !item.alive)) announce('RANGE CLEARED · RESET TO PLAY AGAIN');
   } else announce(`${target.name} HIT +40`);
 }
@@ -761,8 +761,11 @@ function finishShot(shot, contact) {
     state.report = report;
     state.followDelay = 0;
     state.impactHold = 5.4 + style.duration;
-    const scale = contact?.target.mobile ? 0.135 + 0.17 * style.zoom : style.zoom;
-    if (rig.mode !== 'map' && workshop.hidden) rig.setMode('impact', { pos, vel, scale });
+    // A shot can finish well behind the target. Keep its collapse in the cut.
+    const wreck = shot.strike && !target.alive;
+    const scale = wreck ? target.radius * 0.019 : contact?.target.mobile ? 0.135 + 0.17 * style.zoom : style.zoom;
+    const anchor = wreck ? targetCenter(target) : pos;
+    if (rig.mode !== 'map' && workshop.hidden) rig.setMode('impact', { pos: anchor, vel, scale });
   }
   refreshUI();
 }
@@ -889,6 +892,7 @@ function refreshReport() {
   $('report-btn').hidden = !r;
   $('damage-review').hidden = !impactReview;
   $('entry-view').hidden = !impactReview?.point;
+  $('entry-view').textContent = impactReview?.exit ? 'Entry' : 'Contact';
   $('exit-view').hidden = !impactReview?.exit;
   if (refreshReport.last === r) return;
   refreshReport.last = r;
