@@ -171,7 +171,7 @@ export function landingScrub(height, belt, plant, rock, original, disturbed) {
   const layers = [layer(32, 124, 0, 171), layer(37, 510, 7, 319), layer(126, 1820, 3, 533)];
   return {
     group,
-    update(_point, camera) {
+    update(camera) {
       for (const l of layers) l.update(camera.position);
     },
     invalidate() {

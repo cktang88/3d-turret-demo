@@ -431,20 +431,6 @@ function slewAxis(err, vel, drive, gravity, dt) {
 const _dir = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _upv = new THREE.Vector3();
-// Preview a copy of this shot for scenery placement. Never change live
-// simulation state or draw random numbers from the dispersion sequence.
-function landingPatch(shot, target) {
-  const ghost = { pos: { ...shot.pos }, vel: { ...shot.vel }, mass: shot.mass, area: shot.area };
-  const center = targetCenter(target);
-  const depth = target.shape === 'tower' ? 20 : target.shape === 'block' ? 8 : 5;
-  const limit = B.splashRadius(shot.caliber) * 1.5 + 25;
-  for (let i = 0; i < 5500; i++) {
-    B.stepFlight(ghost, 0.04);
-    const { x, y, z } = ghost.pos;
-    if (y <= range.height(x, z) || (target.alive && z <= target.z + depth && center.distanceTo(ghost.pos) < limit))
-      return new THREE.Vector3(x, range.height(x, z), z);
-  }
-}
 function fire() {
   setWorkshop(false);
   const target = targets[state.selected];
@@ -505,7 +491,6 @@ function fire() {
   });
   latest = state.shots.at(-1);
   latest.caliber = state.caliber;
-  latest.patch = landingPatch(latest, target);
   state.trailPts = latest.points;
   trace.update(state.trailPts);
   if (rig.mode !== 'aim') rig.setMode('aim');
@@ -1573,11 +1558,9 @@ function render() {
   }
   range.draw(
     rig.mode,
-    rig.inspection?.pos ?? latest?.points.at(-1),
     reducedMotion.matches ? null : state.shots.at(-1),
     state.paused,
     turretBase.userData.footprint,
-    latest?.patch,
   );
 }
 window.__scene = () => ({

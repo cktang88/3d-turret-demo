@@ -160,6 +160,7 @@ export async function world(renderer, scene, camera) {
   quality.value = lite ? 'lite' : 'high';
   function configure() {
     lite = quality.value === 'lite';
+    land.userData.setLite(lite);
     finish.enabled = aa.enabled = !lite;
     liteFinish.enabled = lite;
     renderer.toneMapping = lite ? T.ACESFilmicToneMapping : T.NoToneMapping;
@@ -175,7 +176,7 @@ export async function world(renderer, scene, camera) {
     resize(w, h) {
       composer.setSize(w, h);
     },
-    draw(mode, impact, shot, paused, footprint, predicted) {
+    draw(mode, shot, paused, footprint) {
       land.userData.footprint.value = footprint;
       const flight = mode === 'follow' ? shot : null;
       const atMuzzle = flight?.slowExit && flight.screenAge < 1.8;
@@ -187,7 +188,7 @@ export async function world(renderer, scene, camera) {
         landing.invalidate();
         terrainVersion = craters.count;
       }
-      landing.update(mode === 'impact' ? impact : mode === 'follow' ? predicted : null, camera);
+      landing.update(camera);
       detail.visible = close;
       dome.visible = !map;
       scene.background = map ? mapColor : null;

@@ -227,6 +227,11 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
   };
   const land = new T.Group();
   land.userData.footprint = footprint;
+  land.userData.setLite = (lite) => {
+    if (lite) mat.defines.FAST_SOIL = 1;
+    else delete mat.defines.FAST_SOIL;
+    mat.needsUpdate = true;
+  };
   // Cull the terrain by tile without recomputing normals at the tile edges.
   const cells = 56;
   for (let y = 0; y < n; y += cells)

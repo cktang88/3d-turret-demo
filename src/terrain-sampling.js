@@ -22,9 +22,19 @@ export const terrainSampling = /* glsl */ `
                    dFdx(uv),dFdy(uv),w);
   }
   vec3 surfaceSample(sampler2D tex,Patches p){
+    #ifdef FAST_SOIL
+    // Use one isotropic mip for the three taps on lower-end GPUs.
+    vec2 dims=vec2(textureSize(tex,0));
+    vec2 dx=p.dx*dims,dy=p.dy*dims;
+    float lod=.5*log2(max(1.,max(dot(dx,dx),dot(dy,dy))));
+    return textureLod(tex,p.a,lod).rgb*p.w.x+
+           textureLod(tex,p.b,lod).rgb*p.w.y+
+           textureLod(tex,p.c,lod).rgb*p.w.z;
+    #else
     return textureGrad(tex,p.a,p.dx,p.dy).rgb*p.w.x+
            textureGrad(tex,p.b,p.dx,p.dy).rgb*p.w.y+
            textureGrad(tex,p.c,p.dx,p.dy).rgb*p.w.z;
+    #endif
   }
   // Approximate variance restoration in linear light with measured map means.
   vec3 terrainColor(sampler2D tex,Patches p,vec3 mean){
