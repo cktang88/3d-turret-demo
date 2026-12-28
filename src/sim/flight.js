@@ -44,9 +44,9 @@ export function stepFlight(p, dt) {
 export function launchDir(yaw, pitch) {
   return { x: -Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) }
 }
-function missFor(origin, target, caliberMM, barrelM, mode, yaw, pitch) {
+function missFor(origin, target, caliberMM, barrelM, mode, yaw, pitch, speedScale) {
   const m = modeOf(mode)
-  const speed = muzzleVelocity(barrelM) * m.velFrac
+  const speed = muzzleVelocity(barrelM) * m.velFrac * speedScale
   const d = launchDir(yaw, pitch)
   const p = {
     pos: { x: origin.x, y: origin.y, z: origin.z },
@@ -77,44 +77,44 @@ function missFor(origin, target, caliberMM, barrelM, mode, yaw, pitch) {
   }
   return { miss: -10, lat: 0, time: t }
 }
-function solvePitch(origin, target, caliberMM, barrelM, mode, yaw) {
-  const flat = missFor(origin, target, caliberMM, barrelM, mode, yaw, 0)
+function solvePitch(origin, target, caliberMM, barrelM, mode, yaw, speedScale) {
+  const flat = missFor(origin, target, caliberMM, barrelM, mode, yaw, 0, speedScale)
   if (flat.miss >= 0) return { pitch: 0, time: flat.time, lat: flat.lat }
   const steps = 10
   for (let i = 1; i <= steps; i++) {
     let hi = 1.2 * i / steps
-    const r = missFor(origin, target, caliberMM, barrelM, mode, yaw, hi)
+    const r = missFor(origin, target, caliberMM, barrelM, mode, yaw, hi, speedScale)
     if (r.miss < 0) continue
     let lo = 1.2 * (i - 1) / steps
     for (let j = 0; j < 10; j++) {
       const mid = (lo + hi) / 2
-      const m = missFor(origin, target, caliberMM, barrelM, mode, yaw, mid)
+      const m = missFor(origin, target, caliberMM, barrelM, mode, yaw, mid, speedScale)
       if (Math.abs(m.miss) < 1) return { pitch: mid, time: m.time, lat: m.lat }
       if (m.miss < 0) lo = mid
       else hi = mid
     }
-    const fin = missFor(origin, target, caliberMM, barrelM, mode, yaw, (lo + hi) / 2)
+    const fin = missFor(origin, target, caliberMM, barrelM, mode, yaw, (lo + hi) / 2, speedScale)
     return { pitch: (lo + hi) / 2, time: fin.time, lat: fin.lat }
   }
   return null
 }
-export function solveAim(origin, target, caliberMM, barrelM, mode) {
+export function solveAim(origin, target, caliberMM, barrelM, mode, speedScale = 1) {
   const dx = target.x - origin.x, dz = target.z - origin.z
   const horiz = Math.hypot(dx, dz)
   if (horiz < 1) return null
   let yaw = Math.atan2(-dx, -dz)
   for (let iter = 0; iter < 4; iter++) {
-    const sol = solvePitch(origin, target, caliberMM, barrelM, mode, yaw)
+    const sol = solvePitch(origin, target, caliberMM, barrelM, mode, yaw, speedScale)
     if (!sol) return null
     if (Math.abs(sol.lat) < 1) return { dir: launchDir(yaw, sol.pitch), yaw, pitch: sol.pitch, flightTime: sol.time }
     yaw += Math.asin(clamp(sol.lat / horiz, -0.6, 0.6))
   }
-  const sol = solvePitch(origin, target, caliberMM, barrelM, mode, yaw)
+  const sol = solvePitch(origin, target, caliberMM, barrelM, mode, yaw, speedScale)
   return sol && Math.abs(sol.lat) < 5 ? { dir: launchDir(yaw, sol.pitch), yaw, pitch: sol.pitch, flightTime: sol.time } : null
 }
-export function effectiveRange(caliberMM, barrelM, mode) {
+export function effectiveRange(caliberMM, barrelM, mode, speedScale = 1) {
   const m = modeOf(mode)
-  const speed = muzzleVelocity(barrelM) * m.velFrac
+  const speed = muzzleVelocity(barrelM) * m.velFrac * speedScale
   const mass = projectileMass(caliberMM) * m.massFrac
   const area = frontalArea(caliberMM)
   let best = 0
