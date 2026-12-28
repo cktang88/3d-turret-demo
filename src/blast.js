@@ -479,7 +479,7 @@ export function createBlast(scene) {
         }
       }
       matrix
-        .makeRotationX(t * 11 + i)
+        .makeRotationX(t * 11 + f.v.x)
         .scale(posScale.set(f.size * 0.71, f.size, f.size * 1.54))
         .setPosition(pos);
       chips.setColorAt(chips.count, f.tint ?? soil);
@@ -539,20 +539,56 @@ export function createBlast(scene) {
     puffs.length = earthFan.mesh.count = fragments.length = chips.count = fire.mesh.count = smoke.mesh.count = 0;
     light.intensity = 0;
   }
-  function collapse(origin, scale) {
-    for (let i = 0; i < 16; i++) {
-      const a = rand(0, tau),
-        v = rand(2, 9) * scale;
+  function collapse(origin, scale, kind, early = false) {
+    // The targets stand on level pads at y=0. Dust from a tearing seam
+    // must be free to fall below the seam before reaching the pad.
+    const groundY = early ? 0 : origin.y;
+    const brick = kind === 'depot';
+    const sheet = kind === 'hangar';
+    const powder = brick ? 0xc99374 : sheet ? 0xb6a38c : 0xc9c0af;
+    const chipTint = brick ? brickChip : sheet ? alloy : stoneChip;
+    const count = early ? 3 : 8;
+    const phase = rand(0, tau);
+    for (let i = 0; i < count; i++) {
+      const angle = phase + i * 2.4 + rand(-0.26, 0.26);
+      // A fast low front rolls away from the foot of the wall. Behind
+      // it, slower knots of fines rise and then drift with the wind.
+      const front = !early && i % 3 !== 0;
+      const speed = scale * (early ? rand(1, 5) : front ? rand(7, 15) : rand(2, 6));
+      const lift = early ? rand(-4, 0.6) : front ? rand(1.5, 3) : rand(3.2, 6);
+      const v = new T.Vector3(Math.sin(angle) * speed, lift * scale, Math.cos(angle) * speed);
       puff(
         origin,
-        new T.Vector3(Math.sin(a) * v, rand(2, 6) * scale, Math.cos(a) * v),
-        rand(3, 8) * scale,
-        rand(3, 8),
-        rand(0, 0.33),
-        i % 3 ? 0xb8a38b : 0xd1c6b0,
-        0.54,
-        { groundY: origin.y, drag: 1.35, rise: 0.39, drift: 0.15 },
+        v,
+        scale * (early ? rand(2.3, 5.1) : rand(4.7, 8.7)),
+        early ? rand(2.1, 4.7) : front ? rand(3.4, 6.8) : rand(7, 11),
+        early ? rand(0, 0.09) : front ? rand(0, 0.15) : rand(0.08, 0.45),
+        front && i % 2 ? 0xc1a789 : powder,
+        early ? 0.24 : front ? 0.48 : 0.32,
+        {
+          groundY,
+          drag: early ? 1.7 : front ? 1.2 : 1.55,
+          height: front ? rand(0.38, 0.61) : rand(0.81, 1.22),
+          rise: early ? -0.38 : front ? 0.07 : 0.41,
+          grow: front ? 1.6 : 1.17,
+          drift: front ? 0.08 : 0.17,
+        },
       );
+    }
+    // Reserve room in the shared fragment pool for follow-up impacts.
+    const limit = chips.instanceMatrix.count - 128;
+    for (let i = 0; i < (early ? 5 : 10) && fragments.length < limit; i++) {
+      const a = rand(0, tau),
+        speed = scale * rand(1.5, early ? 5 : 10);
+      fragments.push({
+        origin: origin.clone(),
+        groundY,
+        age: rand(-0.12, 0),
+        v: new T.Vector3(Math.sin(a) * speed, early ? rand(-3, 1) : rand(2, 6) * scale, Math.cos(a) * speed),
+        size: scale * rand(0.045, early ? 0.19 : 0.12),
+        tint: chipTint,
+        hot: 0,
+      });
     }
   }
   return { muzzle, impact, update, clear, collapse };
