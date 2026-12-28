@@ -1,3 +1,4 @@
+import { adjustAim } from './aim-input.js';
 import { vehicle } from './range-vehicles.js';
 import { building } from './range-buildings.js';
 import { specs, grouping } from './target-specs.js';
@@ -385,11 +386,11 @@ function slewAxis(err, vel, drive, gravity, dt) {
   const tauCap = Math.min(drive.tauMax, drive.pMax / Math.max(Math.abs(vel), 0.15));
   const climb = (tauCap - gravity - drive.drag) / drive.inertia;
   const sink = (tauCap + gravity - drive.drag) / drive.inertia;
-  const stop = Math.max(vel > 0 ? sink : climb, 0.02);
+  const stop = THREE.MathUtils.clamp(vel > 0 ? sink : climb, 0.02, 2.8);
   const cmd =
     Math.sign(err) *
     Math.min(drive.omegaMax, Math.sqrt(2 * stop * 0.8 * Math.abs(err)), (0.8 * Math.abs(err)) / dt);
-  const alpha = Math.max(err >= 0 ? climb : sink, 0.02);
+  const alpha = THREE.MathUtils.clamp(err >= 0 ? climb : sink, 0.02, 2.8);
   const next = vel + THREE.MathUtils.clamp(cmd - vel, -alpha * dt, alpha * dt);
   return { vel: next, blocked: err > 0 && climb <= 0 };
 }
@@ -944,7 +945,11 @@ function refreshStatus() {
                 : state.queued
                   ? 'Aligning…'
                   : state.manual
-                    ? 'Manual aim'
+                    ? 'AZ ' +
+                      ((-state.yaw * 180) / Math.PI).toFixed(1) +
+                      '°  EL ' +
+                      ((state.pitch * 180) / Math.PI).toFixed(1) +
+                      '°'
                     : 'Ready to fire';
   $('fire').disabled =
     state.reload > 0 ||
@@ -1301,7 +1306,8 @@ window.addEventListener('keydown', (event) => {
       state.manual = true;
       state.queued = false;
     }
-    layKeys[key] = true;
+    adjustAim(state, key, 0, 0);
+    layKeys[key] = 0;
   }
   const action = {
     Space: pressFire,
@@ -1380,6 +1386,13 @@ function update(dt) {
     requestFire();
   const prevYaw = state.yaw,
     prevPitch = state.pitch;
+  if (state.manual && !state.queued) {
+    for (const key in layKeys) {
+      if (layKeys[key] === false) continue;
+      adjustAim(state, key, layKeys[key], dt);
+      layKeys[key] += dt;
+    }
+  }
   const desiredYaw = state.manual ? state.manualYaw : state.aim?.yaw;
   const desiredPitch = state.manual ? state.manualPitch : state.aim?.pitch;
   if ((state.manual || (target?.alive && state.aim)) && desiredYaw !== undefined) {
@@ -1406,7 +1419,7 @@ function update(dt) {
     const yawGate = 0.0006;
     const pitchGate = state.build.elevStalled ? 1.2 : 0.0006;
     const settled = Math.abs(state.yawVel) < 0.06 && Math.abs(state.pitchVel) < 0.06;
-    const aligned = state.manual || (Math.abs(errYaw) < yawGate && Math.abs(errPitch) < pitchGate);
+    const aligned = Math.abs(errYaw) < yawGate && Math.abs(errPitch) < pitchGate;
     if (state.queued && state.cycle === 0 && state.reload === 0 && settled && aligned) fire();
   }
   sound.mechanics(state, (state.yaw - prevYaw) / dt, (state.pitch - prevPitch) / dt);
@@ -1485,12 +1498,6 @@ function update(dt) {
       removeShot(i);
       finishShot(shot, contact);
     }
-  }
-  if (state.manual) {
-    if (layKeys.KeyA) state.manualYaw += state.driveYaw.omegaMax * 0.9 * dt;
-    if (layKeys.KeyD) state.manualYaw -= state.driveYaw.omegaMax * 0.9 * dt;
-    if (layKeys.KeyW) state.manualPitch = Math.min(1.25, state.manualPitch + state.driveElev.omegaMax * dt);
-    if (layKeys.KeyS) state.manualPitch = Math.max(-0.05, state.manualPitch - state.driveElev.omegaMax * dt);
   }
   updateCases(dt);
   if (state.followDelay > 0 && !state.trigger) {
