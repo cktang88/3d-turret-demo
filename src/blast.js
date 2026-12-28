@@ -217,71 +217,80 @@ export function createBlast(scene) {
       );
     }
   }
-  function impact(origin, groundY = 0) {
-    const ground = new T.Vector3(origin.x, groundY + 0.15, origin.z);
+  function impact(origin, groundY, velocity, style) {
+    const { scale, steep, drift, duration, fire: flame } = style;
+    const axis = new T.Vector3(velocity.x, 0, velocity.z).normalize();
     const center = origin.clone();
-    center.y = Math.max(groundY + 1.3, center.y);
+    const ground = new T.Vector3(origin.x, groundY + 0.08, origin.z);
+    const earth = Math.max(0, 1 - (origin.y - groundY) / (8 * scale));
+    center.y = Math.max(groundY + 0.67 * scale, origin.y);
     light.position.copy(center);
-    light.position.y += 3;
-    light.intensity = 100000;
+    light.position.y += scale * 2;
+    light.distance = 115 * scale;
+    light.intensity = 62000 * scale ** 2 * flame;
     flashAge = 0;
-    dust(ground, 1);
-    // A brief central flash breaking into slower rolling pockets.
-    for (let i = 0; i < 40; i++) {
-      const a = rand(0, tau),
-        r = rand(2, 26);
-      const v = new T.Vector3(Math.cos(a) * r, rand(1, 29), Math.sin(a) * r);
-      puff(center, v, rand(6, 14), rand(0.23, 0.88), rand(0, 0.09), 0xff7315, 0.76, {
-        fire: rand(1.6, 4.8),
-        drag: 2.4,
-      });
-      puff(center, v, rand(12, 27), rand(3.5, 6.1), rand(0.01, 0.3), i % 3 ? 0x594e44 : 0x85725c, 0.85, {
-        drag: 1.82,
-        rise: rand(2, 6),
-      });
+    const count = Math.min(1.32, 0.32 + 0.62 * scale);
+    if (earth > 0.05) dust(ground, scale * earth * (0.58 + 0.42 * steep));
+    const speed = Math.sqrt(scale);
+    function jet(horizontal, vertical, carry) {
+      const a = rand(0, tau);
+      return new T.Vector3(horizontal * Math.cos(a), vertical, horizontal * Math.sin(a))
+        .addScaledVector(axis, carry * drift)
+        .multiplyScalar(speed);
     }
-    // Radial earth jets have staggered tips, leaving tapering trails.
-    for (let i = 0; i < 15; i++) {
-      const a = rand(0, tau),
-        r = rand(14, 36);
-      const v = new T.Vector3(r * Math.cos(a), rand(11, 46), r * Math.sin(a));
-      for (let j = 1; j < 10; j++) {
+    for (let i = 0; i < 32 * count; i++) {
+      const v = jet(rand(2, 21), rand(1, 21) * (1 + steep * 0.55), rand(4, 16));
+      puff(
+        center,
+        v,
+        rand(6, 15) * scale * flame,
+        rand(0.18, 0.73) * duration * flame,
+        rand(0, 0.07),
+        0xff7315,
+        0.76,
+        {
+          fire: rand(1.6, 4.8) * flame,
+          drag: 2.4,
+        },
+      );
+      puff(
+        center,
+        v,
+        rand(10, 24) * scale,
+        rand(3, 6.3) * duration,
+        rand(0.01, 0.3),
+        i % 3 ? 0x51483f : 0x85725c,
+        0.77,
+        { drag: 1.82, rise: rand(2, 6) * speed },
+      );
+    }
+    // Glancing hits carry dirt forward. Steep hits throw a taller crown.
+    for (let i = 0; i < 15 * count * earth; i++) {
+      const v = jet(rand(12, 32) * (1 - 0.38 * steep), rand(10, 40) * (0.44 + steep), rand(16, 42));
+      for (let j = 1; j <= 9; j++) {
         const f = j / 9;
         puff(
           ground,
           v.clone().multiplyScalar(f),
-          10 - 7 * f,
-          rand(1.5, 3.3) - f * 0.45,
+          (9 - 6 * f) * scale,
+          (rand(1.5, 3.3) - f * 0.4) * duration,
           f * 0.08,
           0x735946,
-          0.74,
-          { drag: 1.16, rise: 1.2 },
+          0.76,
+          { drag: 1.16, rise: 1.2 * speed },
         );
       }
     }
-    // Air impacts leave a falling curtain of dirt and fragments around the target.
-    for (let y = groundY + 6; y < center.y; y += 2) {
-      const origin = new T.Vector3(center.x, y, center.z);
-      puff(
-        origin,
-        new T.Vector3(rand(-7, 7), -rand(2, 10), rand(-7, 7)),
-        rand(10, 19),
-        rand(2, 3.8),
-        (center.y - y) * 0.006,
-        0x77624e,
-        0.72,
-      );
-    }
-    fragments.length = 0;
-    for (let i = 0; i < chips.instanceMatrix.count; i++) {
-      const a = rand(0, tau),
-        r = rand(3, 26);
+    const amount = Math.min(chips.instanceMatrix.count, Math.ceil(102 * count));
+    fragments.splice(0, Math.max(0, fragments.length + amount - chips.instanceMatrix.count));
+    for (let i = 0; i < amount; i++) {
       fragments.push({
-        origin: i % 3 ? ground : center,
+        origin: earth > 0.5 && i % 3 ? ground : center,
+        groundY,
         age: rand(-0.11, 0),
-        v: new T.Vector3(r * Math.cos(a), rand(6, 35), r * Math.sin(a)),
-        size: rand(0.035, 0.3),
-        hot: Math.random() < 0.35 ? rand(0.25, 1.05) : 0,
+        v: jet(rand(3, 26), rand(6, 32) * (0.6 + steep), rand(12, 35)),
+        size: rand(0.035, 0.3) * scale,
+        hot: Math.random() < 0.35 * flame ? rand(0.25, 1.05) * duration : 0,
       });
     }
   }
@@ -295,7 +304,7 @@ export function createBlast(scene) {
       if (t < 0) continue;
       pos.copy(f.origin).addScaledVector(f.v, t);
       pos.y -= 10 * t * t;
-      if (pos.y < 0) {
+      if (pos.y < f.groundY) {
         fragments.splice(i, 1);
         continue;
       }

@@ -10,6 +10,7 @@ export function createCameraRig(camera) {
   const aimLook = new THREE.Vector3(0, 1.5, -7);
   const mapCenter = new THREE.Vector3();
   let mapExtent = 20000;
+  let impactScale = 1;
   const impactOrigin = new THREE.Vector3();
   const heading = new THREE.Vector3(0, 0, -1);
   const plotCenter = new THREE.Vector3();
@@ -55,6 +56,7 @@ export function createCameraRig(camera) {
     }
     if (mode === 'impact' && ctx) {
       impactOrigin.copy(ctx.pos);
+      impactScale = ctx.scale ?? 1;
       setHeading(ctx.vel);
     }
   };
@@ -134,7 +136,7 @@ export function createCameraRig(camera) {
     } else if (rig.mode === 'impact') {
       anchor = impactOrigin;
       const pullback = 1 - Math.exp(-elapsed * 1.25);
-      const distance = (112 + 22 * pullback) * portrait * orbit.zoom;
+      const distance = (112 + 22 * pullback) * impactScale * portrait * orbit.zoom;
       offset
         .copy(heading)
         .negate()
@@ -143,9 +145,9 @@ export function createCameraRig(camera) {
       turn(offset.normalize()).multiplyScalar(distance);
       offset.y = Math.max(4 - anchor.y, offset.y);
       look.copy(anchor);
-      look.y += 15 + 4 * pullback;
+      look.y += (15 + 4 * pullback) * impactScale;
       // A short decaying camera kick, analytic so it is independent of frame rate.
-      const kick = Math.exp(-elapsed * 6) * 1.45;
+      const kick = Math.exp(-elapsed * 6) * 1.45 * impactScale ** 1.4;
       look.x += kick * Math.sin(63 * elapsed);
       look.y += kick * Math.cos(51 * elapsed);
     } else if (rig.mode === 'map') {

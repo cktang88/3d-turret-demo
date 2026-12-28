@@ -101,9 +101,8 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
     normalScale: new T.Vector2(1.4, 1.4),
   });
   const footprint = { value: 2 };
-  const impact = { value: new T.Vector2(1e6, 1e6) };
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { impact, footprint, rockTex: { value: stone }, valleyTex: { value: aerial } });
+    Object.assign(shader.uniforms, { footprint, rockTex: { value: stone }, valleyTex: { value: aerial } });
     shader.vertexShader =
       'attribute float sunMask; varying vec3 coord; varying float slope, sunlit;\n' +
       shader.vertexShader.replace(
@@ -111,7 +110,7 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
         '#include <begin_vertex>\ncoord=position; slope=normal.y; sunlit=sunMask;',
       );
     shader.fragmentShader =
-      'uniform float footprint; uniform vec2 impact; uniform sampler2D rockTex, valleyTex; varying vec3 coord; varying float slope, sunlit;\n' +
+      'uniform float footprint; uniform sampler2D rockTex, valleyTex; varying vec3 coord; varying float slope, sunlit;\n' +
       shader.fragmentShader
         .replace(
           '#include <map_fragment>',
@@ -171,8 +170,6 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
       diffuseColor.rgb=mix(diffuseColor.rgb,dust*.79,apron*.88);
       diffuseColor.rgb*=1.-.34*(1.-smoothstep(.2,.65+border,abs(width-1.3)))*weight;
       diffuseColor.rgb*=1.-.22*(1.-smoothstep(.4,1.5+border,abs(width-6.)))*gravel;
-      float scorch=length(p-impact)*(.81+fine.g*1.8);
-      diffuseColor.rgb*=.26+.74*smoothstep(2.,18.,scorch);
       vec3 shade=vec3(.245,.367,.60);
       float coverValue=texture2D(valleyTex,mat2(.8,.6,-.6,.8)*p/5100.).r;
       float cloudShade=smoothstep(.055,.24,coverValue)*smoothstep(60.,650.,length(p));
@@ -208,7 +205,6 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
   };
   const land = new T.Group();
   land.userData.footprint = footprint;
-  land.userData.impact = impact.value;
   // Cull the terrain by tile without recomputing normals at the tile edges.
   const cells = 56;
   for (let y = 0; y < n; y += cells)

@@ -185,8 +185,12 @@ export function createSound() {
     shot(caliber) {
       play('report', 1.65, Math.max(0.63, Math.min(1.45, (60 / caliber) ** 0.22)));
     },
-    hit() {
-      play('strike', 1.8);
+    hit(scale = 1, tracked = true) {
+      play(
+        'strike',
+        (tracked ? 1.55 : 0.58) * Math.min(1.5, Math.sqrt(scale)),
+        Math.max(0.64, Math.min(1.5, 1 / Math.sqrt(scale))),
+      );
     },
     crack() {
       play('crack', 0.81);

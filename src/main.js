@@ -1,3 +1,5 @@
+import { createCrater } from './crater.js';
+import { impactStyle } from './impact-style.js';
 import { createTelemetry } from './telemetry.js';
 import { presets, feedOptions, automatic, capacity, stationWarning } from './station.js';
 import { stepService } from './service-clock.js';
@@ -225,6 +227,7 @@ const range = await world(renderer, scene, camera);
 const targetList = document.querySelector('#target-list');
 const rig = createCameraRig(camera);
 const blasts = createBlast(scene);
+const craters = createCrater(scene, range.height);
 const trace = createTrace(scene);
 let latest = null;
 
@@ -698,15 +701,26 @@ function finishShot(shot) {
         hit(other, B.splashDamage(shot.caliber, d));
     }
   }
+  const pos = shot.points.at(-1);
+  const vel = new THREE.Vector3().copy(shot.vel);
+  const { x, z } = pos;
+  const ground = range.height(x, z);
+  const normal = new THREE.Vector3(
+    range.height(x - 1, z) - range.height(x + 1, z),
+    2,
+    range.height(x, z - 1) - range.height(x, z + 1, z),
+  ).normalize();
+  const style = impactStyle(shot.caliber, shot.mode, vel, normal);
+  const earth = pos.y <= ground + 0.05;
+  if (earth) craters.show(pos, vel, style);
+  blasts.impact(pos, ground, vel, style);
+  sound.hit(style.scale, shot === latest);
   if (shot === latest) {
+    report.groundAngle = earth ? Math.round(style.angle) : null;
     state.report = report;
     state.followDelay = 0;
-    state.impactHold = 3.65;
-    const pos = shot.points.at(-1);
-    const vel = new THREE.Vector3(shot.vel.x, shot.vel.y, shot.vel.z);
-    if (rig.mode !== 'map' && workshop.hidden) rig.setMode('impact', { pos, vel });
-    blasts.impact(pos, range.height(pos.x, pos.z));
-    sound.hit();
+    state.impactHold = 2.85 + style.duration;
+    if (rig.mode !== 'map' && workshop.hidden) rig.setMode('impact', { pos, vel, scale: style.zoom });
   }
   refreshUI();
 }
@@ -730,6 +744,7 @@ function reset() {
   });
   while (state.shots.length) removeShot(state.shots.length - 1);
   blasts.clear();
+  craters.clear();
   state.debris.forEach(({ mesh, body }) => {
     physics.removeRigidBody(body);
     scene.remove(mesh);
@@ -837,6 +852,7 @@ function refreshReport() {
     ['VACUUM RANGE', fmtRange(r.vacRangeM)],
     ['DEVIATION', `${r.deviationM} m`],
     ['IMPACT VELOCITY', `${r.impactMs} m/s`],
+    ['GROUND ANGLE', r.groundAngle === null ? 'ABOVE GROUND' : r.groundAngle + '°'],
     ['IMPACT ENERGY', `${r.energyMJ} MJ`],
     ['WIND', `${r.windMs} m/s @ ${r.windDeg}°`],
   ];

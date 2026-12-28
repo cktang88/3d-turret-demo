@@ -183,11 +183,6 @@ export async function world(renderer, scene, camera) {
       land.visible = !map;
       landing.update(mode === 'impact' ? impact : mode === 'follow' ? predicted : null, camera);
       detail.visible = close;
-      if (mode === 'impact' && impact) {
-        land.userData.impact.set(impact.x, impact.z);
-      } else {
-        land.userData.impact.set(1e6, 1e6);
-      }
       dome.visible = !map;
       scene.background = map ? mapColor : null;
       haze.density = mode === 'plot' ? 0.000025 : 0.00016;
