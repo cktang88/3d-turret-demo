@@ -1,4 +1,8 @@
-import { armor, barrelDetail } from './armor.js';
+import { createSound } from './audio.js';
+import { createRecoil } from './recoil.js';
+import { createBlast } from './blast.js';
+import { createShell, createTrace } from './flight-visual.js';
+import { armor, barrelDetail, turretName } from './armor.js';
 import { world } from './world.js';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -6,6 +10,8 @@ import * as B from './ballistics.js';
 import { createCameraRig } from './camera-rig.js';
 import { $, icon, setup } from './interface.js';
 setup();
+const sound = createSound(),
+  slide = createRecoil();
 
 await RAPIER.init();
 const physics = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
@@ -21,11 +27,11 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(47, 1, 0.1, 400000);
+const camera = new THREE.PerspectiveCamera(47, 1, 0.005, 400000);
 camera.position.set(0, 9, 18);
 camera.lookAt(0, 1.5, -7);
-const sunlight = new THREE.DirectionalLight(0xffdfaf, 3.8);
-sunlight.position.set(9, 7, -2);
+const sunlight = new THREE.DirectionalLight(0xffd5a5, 3.65);
+sunlight.position.set(19, 7, -4);
 sunlight.shadow.normalBias = 0.008;
 sunlight.shadow.bias = -0.00015;
 sunlight.castShadow = true;
@@ -65,7 +71,7 @@ scene.add(turretBase);
 const azimuth = new THREE.Group();
 azimuth.position.y = 0.65;
 turretBase.add(azimuth);
-armor(turretBase, azimuth);
+let variant;
 const pivot = new THREE.Group();
 pivot.position.set(0, 1.05, -0.75);
 azimuth.add(pivot);
@@ -74,6 +80,22 @@ pivot.add(barrel);
 let barrelBody;
 let muzzleLocal = new THREE.Vector3();
 function rebuildBarrel() {
+  const name = turretName(state.caliber);
+  if (name !== variant) {
+    for (const parent of [turretBase, azimuth]) {
+      for (const part of [...parent.children]) {
+        if (!part.isMesh) continue;
+        parent.remove(part);
+        part.geometry.dispose();
+      }
+    }
+    variant = name;
+    armor(turretBase, azimuth, state.caliber);
+    $('variant').textContent = name;
+    for (const b of document.querySelectorAll('[data-bore]'))
+      b.classList.toggle('active', turretName(+b.dataset.bore) === name);
+  }
+
   if (barrelBody) {
     barrel.remove(barrelBody);
     barrelBody.traverse((child) => child.geometry?.dispose());
@@ -82,7 +104,7 @@ function rebuildBarrel() {
   barrel.add(barrelBody);
   const length = state.barrel;
   const profile = B.barrelProfile(state.caliber, length);
-  barrelDetail(barrelBody, length, profile);
+  barrelDetail(barrelBody, length, profile, state.caliber);
   muzzleLocal.set(0, 0, -0.6 - length - 0.18);
 }
 
@@ -100,7 +122,7 @@ specs.forEach((spec) => {
 });
 const targets = [];
 function targetShape(spec, group) {
-  const color = mat(spec.color, 0.28, 0.35);
+  const color = mat('#785743', 0.48, 0.73);
   if (spec.shape === 'hex') {
     const shape = cylinder(group, 1.25, 1.25, 0.45, [0, 1.8, 0], color, 6);
     shape.rotation.x = Math.PI / 2;
@@ -131,22 +153,23 @@ function targetShape(spec, group) {
   }
   cylinder(group, 0.07, 0.07, 1.35, [0, 0.7, 0], dark, 20);
   cylinder(group, 1.5, 1.5, 0.14, [0, 0.08, 0], dark, 40);
-  const halo = new THREE.Mesh(
-    new THREE.RingGeometry(1.58, 1.68, 64),
-    new THREE.MeshBasicMaterial({ color: '#2de5ca', side: THREE.DoubleSide }),
-  );
-  halo.rotation.x = -Math.PI / 2;
-  halo.position.y = 0.16;
-  group.add(halo);
-  return halo;
+  // Weathered range hardware: bolted support truss, steel footings and stripes.
+  const enamel = mat('#c09863', 0.13, 0.8);
+  for (const side of [-1, 1]) {
+    const support = box(group, [0.078, 1.75, 0.11], [side * 0.5, 0.91, -0.34], dark);
+    support.rotation.z = side * 0.26;
+    box(group, [0.52, 0.14, 0.85], [side * 0.63, 0.16, 0], color);
+    for (let j = 0; j < 4; j++)
+      box(group, [0.185, 0.08, 0.055], [side * 0.57, 0.52 + j * 0.23, 0.05], j % 2 ? enamel : dark);
+  }
 }
 specs.forEach((spec, id) => {
   const group = new THREE.Group();
   group.position.set(spec.x, 0, spec.z);
   group.scale.setScalar(20);
   scene.add(group);
-  const halo = targetShape(spec, group);
-  targets.push({ ...spec, id, maxHp: spec.hp, group, halo, alive: true, flash: 0 });
+  targetShape(spec, group);
+  targets.push({ ...spec, id, maxHp: spec.hp, group, alive: true, flash: 0 });
 });
 
 const state = {
@@ -166,10 +189,8 @@ const state = {
   pitch: 0,
   yawVel: 0,
   pitchVel: 0,
-  recoil: 0,
-  recoilScale: 1,
+
   shots: [],
-  effects: [],
   debris: [],
   cases: [],
   toast: '',
@@ -186,18 +207,19 @@ const state = {
   warned: '',
   report: null,
   trailPts: [],
-  vacPts: [],
-  vacLine: null,
-  trailLine: null,
   paused: false,
   plotHold: 0,
   followDelay: 0,
-  returnDelay: 0,
+  impactHold: 0,
 };
 rebuildBarrel();
 const range = await world(renderer, scene, camera);
 const targetList = document.querySelector('#target-list');
 const rig = createCameraRig(camera);
+const blasts = createBlast(scene);
+const trace = createTrace(scene);
+let latest = null;
+
 const aimPos = new THREE.Vector3(0, 9, 18);
 const aimLook = new THREE.Vector3(0, 1.5, -7);
 function targetCenter(target) {
@@ -338,45 +360,9 @@ function slewAxis(err, vel, drive, gravity, dt) {
   return { vel: next, blocked: err > 0 && climb <= 0 };
 }
 
-const IMPULSE_REF = B.recoilImpulse(60, 4, 'focused') / 1000;
 const _dir = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _upv = new THREE.Vector3();
-const SHELL_SCALE = 40;
-function makeShellMesh(caliberMM, mode) {
-  const r = (caliberMM / 2000) * SHELL_SCALE;
-  const group = new THREE.Group();
-  const shellMat = new THREE.MeshStandardMaterial({
-    color: mode === 'burst' ? '#ffc486' : '#8dfdf1',
-    emissive: mode === 'burst' ? '#7a4312' : '#0b6e60',
-    emissiveIntensity: 0.7,
-    metalness: 0.5,
-    roughness: 0.4,
-  });
-  const pts = [];
-  pts.push(new THREE.Vector2(0.55 * r, 0));
-  pts.push(new THREE.Vector2(0.8 * r, 0.12 * r));
-  pts.push(new THREE.Vector2(0.96 * r, 0.4 * r));
-  pts.push(new THREE.Vector2(r, 0.9 * r));
-  pts.push(new THREE.Vector2(r, 2.9 * r));
-  for (let i = 1; i <= 10; i++) {
-    const t = i / 10;
-    pts.push(
-      new THREE.Vector2(r * Math.cos((t * Math.PI) / 2) ** 0.75, (2.9 + 2.4 * Math.sin((t * Math.PI) / 2)) * r),
-    );
-  }
-  const body = new THREE.Mesh(new THREE.LatheGeometry(pts, 28), shellMat);
-  body.rotation.x = -Math.PI / 2;
-  body.position.z = -2.9 * r;
-  const band = new THREE.Mesh(
-    new THREE.CylinderGeometry(r * 1.035, r * 1.035, 0.42 * r, 28),
-    new THREE.MeshStandardMaterial({ color: '#b8894a', metalness: 0.85, roughness: 0.35 }),
-  );
-  band.rotation.x = -Math.PI / 2;
-  band.position.z = -4.1 * r;
-  group.add(body, band);
-  return group;
-}
 function fire() {
   const target = targets[state.selected];
   const mode = state.mode;
@@ -402,7 +388,9 @@ function fire() {
     .normalize();
   const speed = v0Real * (1 + B.gauss() * B.PHYS.SIGMA_V * (1 + state.temp / 200));
   _dir.multiplyScalar(speed);
-  const mesh = makeShellMesh(state.caliber, mode);
+  const mesh = createShell(mode);
+  mesh.scale.setScalar(state.caliber / 2400);
+  mesh.scale.z *= 1.37;
   mesh.position.copy(origin);
   scene.add(mesh);
   const tc = target?.alive
@@ -410,6 +398,7 @@ function fire() {
     : new THREE.Vector3(origin.x + _dir.x * 1000, 0, origin.z + _dir.z * 1000);
   state.shots.push({
     mesh,
+    points: [origin.clone()],
     pos: { x: origin.x, y: origin.y, z: origin.z },
     vel: { x: _dir.x, y: _dir.y, z: _dir.z },
     mass: B.projectileMass(state.caliber) * m.massFrac,
@@ -431,8 +420,16 @@ function fire() {
     remain: 0,
     trailAcc: 0,
   });
+  latest = state.shots.at(-1);
+  latest.caliber = state.caliber;
+  state.trailPts = latest.points;
+  trace.update(state.trailPts);
+  if (rig.mode !== 'aim') rig.setMode('aim');
+  state.plotHold = state.impactHold = 0;
   range.fx.shoot(origin);
-  clearTrail();
+  const shock = slide.fire(state.caliber, state.barrel, mode, speed / v0Real);
+  blasts.muzzle(origin, boreDir, shock);
+  sound.shot(state.caliber);
   ejectCase(origin, boreDir, state.caliber);
   state.rounds--;
   state.cycle = mode === 'focused' ? state.build.cooldownS : state.build.burstCooldownS;
@@ -440,8 +437,7 @@ function fire() {
     100,
     state.temp + (mode === 'focused' ? state.build.heatPerShot : state.build.burstHeatPerShot),
   );
-  state.recoil = 1;
-  state.recoilScale = THREE.MathUtils.clamp(state.build.impulseKNs / IMPULSE_REF, 0.3, 3);
+
   if (state.build.recoilRatio < B.PHYS.REC_OVERLOAD && state.warned !== 'overload') {
     announce('RECOIL OVERLOAD');
     state.warned = 'overload';
@@ -449,19 +445,8 @@ function fire() {
   state.queued = false;
   if (state.rounds === 0) announce('MAGAZINE EMPTY · PRESS R');
   state.followDelay = 0.55;
-  state.vacPts = [];
-  const vy0 = _dir.y,
-    vx0 = _dir.x,
-    vz0 = _dir.z;
-  const tVac = (vy0 + Math.sqrt(vy0 * vy0 + 2 * 9.81 * origin.y)) / 9.81;
-  const vSteps = 72;
-  for (let i = 0; i <= vSteps; i++) {
-    const t = (tVac * i) / vSteps;
-    state.vacPts.push(
-      new THREE.Vector3(origin.x + vx0 * t, Math.max(0, origin.y + vy0 * t - 4.905 * t * t), origin.z + vz0 * t),
-    );
-  }
-  state.vacRangeM = Math.round(Math.hypot(origin.x + vx0 * tVac - origin.x, origin.z + vz0 * tVac - origin.z));
+  const tVac = (_dir.y + Math.sqrt(_dir.y ** 2 + 2 * 9.81 * origin.y)) / 9.81;
+  latest.vacRange = Math.round(Math.hypot(_dir.x, _dir.z) * tVac);
   state.report = null;
   rebuildStats();
   refreshUI();
@@ -509,22 +494,30 @@ function updateCases(dt) {
 }
 function scatterTarget(target) {
   const center = targetCenter(target);
-  for (let i = 0; i < 3; i++) {
-    const size = 4 + i * 2.4;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), mat(target.color, 0.25, 0.5));
+  for (let i = 0; i < 19; i++) {
+    const size = 1.8 + Math.random() * 5;
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(size, size * 0.16, size * 0.47),
+      mat(i % 2 ? 0x332d28 : 0x765843, 0.55, 0.78),
+    );
     mesh.castShadow = true;
-    mesh.position.set(center.x + (i - 1) * 10, center.y + i * 5, center.z);
+    mesh.position.set(
+      center.x + (Math.random() - 0.5) * 14,
+      center.y + (Math.random() - 0.5) * 22,
+      center.z + (Math.random() - 0.5) * 6,
+    );
     scene.add(mesh);
     const body = physics.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic().setTranslation(mesh.position.x, mesh.position.y, mesh.position.z),
     );
     physics.createCollider(
-      RAPIER.ColliderDesc.cuboid(size / 2, size / 2, size / 2)
+      RAPIER.ColliderDesc.cuboid(size / 2, size * 0.08, size * 0.235)
         .setFriction(0.8)
         .setRestitution(0.2),
       body,
     );
-    body.applyImpulse({ x: (i - 1) * 4, y: 7 + i * 2, z: -6 }, true);
+    body.setLinvel({ x: (Math.random() - 0.5) * 30, y: Math.random() * 15, z: (Math.random() - 0.5) * 25 }, true);
+    body.setAngvel({ x: Math.random() * 4, y: 2, z: Math.random() * 6 }, true);
     state.debris.push({ mesh, body });
   }
 }
@@ -544,30 +537,28 @@ function hit(target, damage) {
   } else announce(`${target.name} HIT +40`);
 }
 function clearTrail() {
-  if (state.trailLine) {
-    scene.remove(state.trailLine);
-    state.trailLine.geometry.dispose();
-    state.trailLine.material.dispose();
-    state.trailLine = null;
-  }
-  if (state.vacLine) {
-    scene.remove(state.vacLine);
-    state.vacLine.geometry.dispose();
-    state.vacLine.material.dispose();
-    state.vacLine = null;
-  }
   state.trailPts = [];
+  latest = null;
+  trace.update([]);
 }
+function overview(seconds = 0) {
+  if (state.trailPts.length < 2) return;
+  rig.setMode('plot');
+  rig.setPlot(state.trailPts);
+  state.plotHold = seconds;
+}
+$('review').onclick = () => {
+  $('report').close();
+  overview();
+};
 const _hitPos = new THREE.Vector3();
-function finishShot(shot, hitGround) {
+function finishShot(shot) {
   const target = targets[shot.targetId];
   const speed = Math.hypot(shot.vel.x, shot.vel.y, shot.vel.z);
   const armor = B.PHYS.ARMOR[target.tier];
-  const r = B.impactResult(speed, shot.v0Launch, state.caliber, shot.mode, armor);
-  const hitRadius = B.splashRadius(state.caliber) * 1.5 + 25;
-  const tc = target?.alive
-    ? targetCenter(target)
-    : new THREE.Vector3(origin.x + _dir.x * 1000, 0, origin.z + _dir.z * 1000);
+  const r = B.impactResult(speed, shot.v0Launch, shot.caliber, shot.mode, armor);
+  const hitRadius = B.splashRadius(shot.caliber) * 1.5 + 25;
+  const tc = targetCenter(target);
   const deviation = Math.hypot(shot.pos.x - tc.x, shot.pos.z - tc.z);
   const report = {
     muzzleMs: Math.round(shot.v0Real),
@@ -579,7 +570,7 @@ function finishShot(shot, hitGround) {
     deviationM: Math.round(deviation),
     impactMs: Math.round(speed),
     energyMJ: (r.energyJ / 1e6).toFixed(2),
-    vacRangeM: state.vacRangeM,
+    vacRangeM: shot.vacRange,
     hit: target.alive && deviation < hitRadius,
     windMs: B.windSpeed().toFixed(1),
     windDeg: Math.round(((B.windHeading() * 180) / Math.PI + 360) % 360),
@@ -587,43 +578,27 @@ function finishShot(shot, hitGround) {
   };
   const direct = target.alive && deviation < hitRadius;
   if (direct) hit(target, B.kineticDamage(r.energyJ, r.pen, armor));
-  const radius = B.splashRadius(state.caliber);
+  const radius = B.splashRadius(shot.caliber);
   if (shot.mode === 'burst' || direct) {
     _hitPos.set(shot.pos.x, shot.pos.y, shot.pos.z);
     for (const other of targets) {
       if (!other.alive) continue;
       const d = targetCenter(other).distanceTo(_hitPos);
       if (d < radius && (shot.mode === 'burst' || other.id !== target.id))
-        hit(other, B.splashDamage(state.caliber, d));
+        hit(other, B.splashDamage(shot.caliber, d));
     }
   }
-  state.report = report;
-  state.plotHold = 2.6;
-  rig.setMode('plot');
-  rig.setPlot(state.trailPts, state.vacPts);
-  state.returnDelay = 2.6;
-  const pulse = new THREE.Mesh(
-    new THREE.SphereGeometry(1, 36, 24),
-    new THREE.MeshBasicMaterial({
-      color: shot.mode === 'burst' ? '#ffaf6f' : '#6fffe4',
-      transparent: true,
-      opacity: 0.6,
-      wireframe: true,
-    }),
-  );
-  pulse.position.set(shot.pos.x, Math.max(shot.pos.y, 2), shot.pos.z);
-  scene.add(pulse);
-  state.effects.push({ mesh: pulse, age: 0, mode: shot.mode, max: Math.max(30, radius) });
+  if (shot === latest) {
+    state.report = report;
+    state.followDelay = 0;
+    state.impactHold = 3.65;
+    const pos = shot.points.at(-1);
+    const vel = new THREE.Vector3(shot.vel.x, shot.vel.y, shot.vel.z);
+    if (rig.mode !== 'map') rig.setMode('impact', { pos, vel });
+    blasts.impact(pos, range.height(pos.x, pos.z));
+    sound.hit();
+  }
   refreshUI();
-}
-function groundPuff(shot) {
-  const pulse = new THREE.Mesh(
-    new THREE.SphereGeometry(1, 28, 18),
-    new THREE.MeshBasicMaterial({ color: '#9db4b8', transparent: true, opacity: 0.4, wireframe: true }),
-  );
-  pulse.position.set(shot.pos.x, 3, shot.pos.z);
-  scene.add(pulse);
-  state.effects.push({ mesh: pulse, age: 0, mode: 'ground', max: 40 });
 }
 function removeShot(index) {
   const shot = state.shots[index];
@@ -631,6 +606,7 @@ function removeShot(index) {
   shot.mesh.traverse((child) => {
     child.geometry?.dispose();
     child.material?.dispose();
+    if (child.isInstancedMesh) child.dispose();
   });
   state.shots.splice(index, 1);
 }
@@ -642,11 +618,7 @@ function reset() {
     target.group.visible = true;
   });
   while (state.shots.length) removeShot(state.shots.length - 1);
-  state.effects.forEach(({ mesh }) => {
-    scene.remove(mesh);
-    mesh.geometry.dispose();
-    mesh.material.dispose();
-  });
+  blasts.clear();
   state.debris.forEach(({ mesh, body }) => {
     physics.removeRigidBody(body);
     scene.remove(mesh);
@@ -654,7 +626,7 @@ function reset() {
     mesh.material.dispose();
   });
   state.shots = [];
-  state.effects = [];
+
   state.debris = [];
   state.cases.forEach(({ mesh }) => {
     scene.remove(mesh);
@@ -677,9 +649,11 @@ function reset() {
   state.aimKey = '';
   state.outKey = '';
   state.report = null;
-  state.recoil = 0;
+  slide.reset();
+  barrel.position.z = 0;
+  sound.clear();
   state.plotHold = 0;
-  state.returnDelay = 0;
+  state.impactHold = 0;
   state.followDelay = 0;
   state.manual = false;
   if (state.paused) togglePause();
@@ -783,6 +757,7 @@ function refreshStatus() {
   const target = targets[state.selected];
   const empty = !target.alive;
   const unavailable = !state.manual && !state.aim && !!state.outKey;
+  $('station').textContent = variant + ' / ' + state.caliber + ' MM';
   $('weapon-status').textContent = state.paused
     ? 'Paused'
     : empty
@@ -810,18 +785,29 @@ function refreshStatus() {
       : unavailable
         ? 'Setup'
         : 'Fire';
-  $('markers').hidden = rig.mode !== 'aim' || state.manual;
+
   $('shot-type').textContent = state.mode;
   $('home').classList.toggle('active', rig.mode !== 'map');
   $('map-btn').classList.toggle('active', rig.mode === 'map');
-  $('view').textContent =
-    rig.mode === 'follow'
-      ? 'SHELL CAMERA'
-      : rig.mode === 'map'
-        ? 'RANGE MAP'
-        : rig.mode === 'plot' && state.report
-          ? (state.report.hit ? 'TARGET HIT' : 'SHOT LANDED') + ' · ' + fmtRange(state.report.rangeM)
-          : '';
+  const cinematic = ['impact', 'plot', 'follow'].includes(rig.mode);
+  wrap.classList.toggle('cinematic', cinematic);
+  if (rig.mode === 'follow' && latest) {
+    const speed = Math.round(Math.hypot(latest.vel.x, latest.vel.y, latest.vel.z));
+    $('view').textContent =
+      'SHELL CAM   /   ' +
+      speed +
+      ' m/s   ·   ALT ' +
+      fmtRange(latest.pos.y) +
+      '   ·   T+' +
+      latest.age.toFixed(1) +
+      ' s';
+  } else if (cinematic && state.report) {
+    const r = state.report;
+    $('view').textContent =
+      rig.mode === 'impact'
+        ? (r.hit ? 'TARGET HIT' : 'GROUND IMPACT') + '   /   ' + r.impactMs + ' m/s'
+        : 'FLIGHT PATH   /   ' + fmtRange(r.rangeM) + '   ·   ' + r.flightS + ' s';
+  } else $('view').textContent = '';
   document.querySelector('#heat-count').textContent = `${Math.round(state.temp)}%`;
   document.querySelector('#heat-fill').style.width = `${state.temp}%`;
 }
@@ -921,14 +907,6 @@ function refreshUI() {
   $('name').textContent = current.name;
   $('number').textContent = '0' + (current.id + 1);
   $('distance').textContent = fmtRange(current.rangeM) + '  ·  ' + fmtHp(current.hp) + '/' + current.maxHp + ' HP';
-  $('markers').innerHTML = targets
-    .filter((t) => t.alive)
-    .map((t) => {
-      const x = [22, 72, 93, 32, 82, 9][t.id];
-      const y = [47, 52, 48, 31, 44, 54][t.id];
-      return `<button class="marker ${t === current ? 'selected' : ''}" aria-label="${t.name}" data-id="${t.id}" style="left:${x}%;top:${y}%"><i></i><span>${t.name}<b>${fmtRange(t.rangeM)}</b></span></button>`;
-    })
-    .join('');
   targetList.innerHTML = targets
     .map(
       (target) =>
@@ -995,15 +973,17 @@ function toggleFullscreen() {
 }
 document.querySelector('#fullscreen-btn').addEventListener('click', toggleFullscreen);
 document.querySelector('#map-btn').addEventListener('click', toggleMap);
+for (const btn of document.querySelectorAll('[data-bore]'))
+  btn.onclick = () => {
+    $('caliber').value = btn.dataset.bore;
+    $('caliber').dispatchEvent(new Event('input'));
+  };
 const layKeys = {};
-$('markers').onclick = (e) => {
-  const marker = e.target.closest('[data-id]');
-  if (marker) selectTarget(+marker.dataset.id);
-};
 $('home').onclick = () => {
   state.followDelay = 0;
   rig.setMode('aim');
 };
+$('skip').onclick = $('home').onclick;
 $('next').onclick = $('cycle').onclick = nextTarget;
 $('previous').onclick = () => {
   for (let i = 1; i <= targets.length; i++) {
@@ -1054,20 +1034,25 @@ window.addEventListener('keydown', (event) => {
   };
   action[key]?.();
 });
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 function updateCamera(dt) {
-  const followShot = state.shots[0];
+  const followShot = state.shots.at(-1);
   const _followVel = updateCamera._v ?? (updateCamera._v = new THREE.Vector3());
   mapGroup.visible = rig.mode === 'map';
   if (rig.mode === 'follow' && followShot)
     rig.update(dt, {
       pos: followShot.mesh.position,
+      scale: followShot.mesh.scale.x,
       vel: _followVel.set(followShot.vel.x, followShot.vel.y, followShot.vel.z),
     });
   else if (rig.mode === 'plot') rig.update(dt, { points: state.trailPts });
   else rig.update(dt, null);
+  if (rig.mode === 'aim' && !reducedMotion.matches) slide.shake(camera);
+  sound.camera(rig.mode);
 }
 function togglePause() {
   state.paused = !state.paused;
+  sound.pause(state.paused);
   $('pause').innerHTML = icon(state.paused ? 'play' : 'pause');
   $('pause').title = state.paused ? 'Resume (P)' : 'Pause (P)';
   $('pause').setAttribute('aria-label', $('pause').title);
@@ -1075,13 +1060,14 @@ function togglePause() {
 }
 function update(dt) {
   if (state.paused) {
-    updateCamera(dt);
+    updateCamera(0);
     document.querySelector('#impact-toast').textContent = state.toastTime > 0 ? state.toast : '';
     refreshReport();
     refreshStatus();
     return;
   }
   range.fx.update(dt, B.PHYS.WIND);
+  blasts.update(dt, B.PHYS.WIND);
   state.cycle = Math.max(0, state.cycle - dt);
   state.temp = Math.max(0, state.temp - state.build.coolRate * dt);
   if (state.reload > 0) {
@@ -1093,8 +1079,7 @@ function update(dt) {
     }
   }
   state.toastTime = Math.max(0, state.toastTime - dt);
-  state.recoil = Math.max(0, state.recoil - dt * 4.8);
-  barrel.position.z = Math.sin(state.recoil * Math.PI) * 0.35 * state.recoilScale;
+  barrel.position.z = slide.step(dt);
   if (!state.manual) refreshAim(dt);
   const target = targets[state.selected];
   const desiredYaw = state.manual ? state.manualYaw : state.aim?.yaw;
@@ -1128,7 +1113,9 @@ function update(dt) {
   }
   for (let i = state.shots.length - 1; i >= 0; i--) {
     const shot = state.shots[i];
-    const simDt = dt * shot.timeScale;
+    // Ease into the last few metres in slow motion so the approach reads on screen.
+    const approach = shot.vel.y < 0 ? THREE.MathUtils.smoothstep(shot.pos.y, 15, 120) : 1;
+    const simDt = dt * THREE.MathUtils.lerp(0.42, shot.timeScale, approach);
     shot.age += simDt;
     shot.remain += simDt;
     while (shot.remain > 0) {
@@ -1138,34 +1125,35 @@ function update(dt) {
     }
     if (shot.pos.y > shot.apexY) shot.apexY = shot.pos.y;
     shot.trailAcc += simDt;
-    if (shot.trailAcc >= 0.25) {
+    if (shot.trailAcc >= 0.07 && shot.pos.y > 0) {
       shot.trailAcc = 0;
-      state.trailPts.push(new THREE.Vector3(shot.pos.x, shot.pos.y, shot.pos.z));
-      if (state.trailPts.length > 600) state.trailPts.shift();
-      updateTrailLine();
+      shot.points.push(new THREE.Vector3(shot.pos.x, shot.pos.y, shot.pos.z));
     }
     shot.mesh.position.set(shot.pos.x, shot.pos.y, shot.pos.z);
     const speed = Math.hypot(shot.vel.x, shot.vel.y, shot.vel.z);
     if (speed > 1) {
       _dir.set(shot.vel.x / speed, shot.vel.y / speed, shot.vel.z / speed);
       shot.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), _dir);
+      shot.mesh.rotateZ(shot.age * 1.15);
     }
-    shot.mesh.scale.setScalar(THREE.MathUtils.clamp(camera.position.distanceTo(shot.mesh.position) * 0.004, 1, 8));
-    const hitTarget = targets[shot.targetId];
-    const tc = targetCenter(hitTarget);
-    const dist = Math.hypot(shot.pos.x - tc.x, shot.pos.y - tc.y, shot.pos.z - tc.z);
-    if (hitTarget.alive && dist < B.splashRadius(state.caliber) * 1.5 + 25) {
-      state.trailPts.push(new THREE.Vector3(shot.pos.x, shot.pos.y, shot.pos.z));
-      updateTrailLine();
+    const target = targets[shot.targetId];
+    const distance = targetCenter(target).distanceTo(shot.mesh.position);
+    const ground = range.height(shot.pos.x, shot.pos.z);
+    const landed = shot.pos.y <= ground;
+    // The forgiving scoring radius extends well beyond the visible plates.
+    // Delay contact until the shell reaches the front of the target.
+    const depth = target.shape === 'tower' ? 20 : target.shape === 'block' ? 8 : 5;
+    const contact =
+      target.alive && shot.pos.z <= target.z + depth && distance < B.splashRadius(shot.caliber) * 1.5 + 25;
+    if (contact || landed || shot.age > 220) {
+      if (landed) shot.pos.y = ground;
+      const last = shot.points.at(-1);
+      const impact = new THREE.Vector3(shot.pos.x, shot.pos.y, shot.pos.z);
+      if (last.distanceToSquared(impact) < 0.001) last.copy(impact);
+      else shot.points.push(impact);
+      if (shot === latest) trace.update(shot.points);
       removeShot(i);
-      finishShot(shot, false);
-      continue;
-    }
-    if (shot.pos.y <= 0 || shot.age > 220) {
-      state.trailPts.push(new THREE.Vector3(shot.pos.x, Math.max(shot.pos.y, 0), shot.pos.z));
-      updateTrailLine();
-      removeShot(i);
-      finishShot(shot, true);
+      finishShot(shot);
     }
   }
   if (state.manual) {
@@ -1177,30 +1165,17 @@ function update(dt) {
   updateCases(dt);
   if (state.followDelay > 0) {
     state.followDelay -= dt;
-    if (state.followDelay <= 0 && state.shots.length && rig.mode === 'aim') rig.setMode('follow');
+    if (state.followDelay <= 0 && state.shots.includes(latest) && rig.mode === 'aim') rig.setMode('follow');
   }
   if (state.plotHold > 0) {
     state.plotHold -= dt;
     if (state.plotHold <= 0 && rig.mode === 'plot') rig.setMode('aim');
   }
-  if (state.returnDelay > 0) {
-    state.returnDelay -= dt;
-    if (state.returnDelay <= 0 && rig.mode === 'plot') rig.setMode('aim');
+  if (state.impactHold > 0) {
+    state.impactHold -= dt;
+    if (state.impactHold <= 0 && rig.mode === 'impact') overview(5);
   }
   updateCamera(dt);
-  for (let i = state.effects.length - 1; i >= 0; i--) {
-    const effect = state.effects[i];
-    effect.age += dt;
-    const rate = effect.mode === 'burst' ? 120 : effect.mode === 'ground' ? 60 : 80;
-    effect.mesh.scale.setScalar(Math.min(effect.max, 2 + effect.age * rate));
-    effect.mesh.material.opacity = Math.max(0, 0.7 - effect.age * 1.2);
-    if (effect.age > 0.7) {
-      scene.remove(effect.mesh);
-      effect.mesh.geometry.dispose();
-      effect.mesh.material.dispose();
-      state.effects.splice(i, 1);
-    }
-  }
   physicsTime += dt;
   while (physicsTime >= physics.timestep) {
     physics.step();
@@ -1212,40 +1187,9 @@ function update(dt) {
     mesh.position.set(position.x, position.y, position.z);
     mesh.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w);
   });
-  targets.forEach((item) => {
-    item.halo.material.color.set(item.id === state.selected && item.alive ? '#2de5ca' : '#476b73');
-    item.halo.visible = item.alive;
-    if (item.flash > 0) {
-      item.flash = Math.max(0, item.flash - dt);
-      item.group.scale.setScalar(20 * (1 + Math.sin(item.flash * 20) * 0.05));
-    } else item.group.scale.setScalar(20);
-  });
   document.querySelector('#impact-toast').textContent = state.toastTime > 0 ? state.toast : '';
   refreshReport();
   refreshStatus();
-}
-function updateTrailLine() {
-  if (state.trailPts.length < 2) return;
-  if (state.trailLine) {
-    scene.remove(state.trailLine);
-    state.trailLine.geometry.dispose();
-    state.trailLine.material.dispose();
-  }
-  const span = state.trailPts[state.trailPts.length - 1].distanceTo(state.trailPts[0]);
-  const curve = new THREE.CatmullRomCurve3(state.trailPts);
-  state.trailLine = new THREE.Mesh(
-    new THREE.TubeGeometry(curve, Math.min(220, state.trailPts.length * 2), Math.max(4, span * 0.004), 8, false),
-    new THREE.MeshBasicMaterial({ color: '#4dffe0' }),
-  );
-  scene.add(state.trailLine);
-  if (!state.vacLine && state.vacPts.length > 1) {
-    state.vacLine = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints(state.vacPts),
-      new THREE.LineDashedMaterial({ color: '#5d7d86', dashSize: 150, gapSize: 90 }),
-    );
-    state.vacLine.computeLineDistances();
-    scene.add(state.vacLine);
-  }
 }
 function resize() {
   const width = wrap.clientWidth,
@@ -1262,9 +1206,9 @@ function resize() {
     resize.ratio = renderer.getPixelRatio();
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    const distance = Math.max(1.17, 1.1 / camera.aspect);
-    aimPos.set(-6.4 * distance, 1.45 + 2.35 * distance, 5.5 + 7.25 * distance);
-    aimLook.set(0, 1.78, 5.5);
+    const distance = Math.max(1.17, 1.18 / camera.aspect);
+    aimPos.set(-5.65 * distance, 1.45 + 1.08 * distance, 5.5 + 7.64 * distance);
+    aimLook.set(0, 1.65, 5.5);
     rig.setAimView(aimPos, aimLook);
     range.resize(width, height);
     camera.updateProjectionMatrix();
@@ -1272,8 +1216,8 @@ function resize() {
 }
 function render() {
   resize();
-  if (state.trailLine) state.trailLine.visible = rig.mode === 'plot' || rig.mode === 'follow';
-  if (state.vacLine) state.vacLine.visible = rig.mode === 'plot';
+
+  trace.draw(rig.mode);
   const map = rig.mode === 'map';
   $('map-labels').hidden = !map;
   wrap.classList.toggle('mapping', map);
@@ -1291,7 +1235,7 @@ function render() {
       t.mapLabel.style.top = 50 - 50 * p.y + '%';
     }
   }
-  range.draw(rig.mode);
+  range.draw(rig.mode, latest?.points.at(-1));
 }
 window.__scene = () => ({
   turretChildren: turretBase.children.length,
@@ -1339,6 +1283,8 @@ window.render_game_to_text = () =>
       deg: Math.round(((B.windHeading() * 180) / Math.PI + 360) % 360),
     },
     shotsInFlight: state.shots.length,
+    recoilTravel: barrel.position.z,
+    platform: variant,
     shots: state.shots.map((s) => ({
       x: Number(s.pos.x.toFixed(0)),
       y: Number(s.pos.y.toFixed(0)),
@@ -1368,7 +1314,7 @@ $('loading').remove();
 resize();
 let last = performance.now();
 function frame(now) {
-  const dt = Math.max(0.001, Math.min((now - last) / 1000, 0.2));
+  const dt = Math.max(0.001, Math.min((now - last) / 1000, 0.12));
   last = now;
   const steps = Math.ceil(dt * 60);
   for (let i = 0; i < steps; i++) update(dt / steps);

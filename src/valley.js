@@ -1,0 +1,403 @@
+import { scrubBelt, stationSpacing, stationStart } from './range-corridor.js';
+import { outposts } from './outposts.js';
+import * as T from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+
+const path = '/valley/';
+const smooth = T.MathUtils.smoothstep;
+const lerp = T.MathUtils.lerp;
+function heights(data) {
+  // The real relief is rescaled and carved into a fictional range. The flat
+  // center keeps the targets and the existing simulation's ground coincident.
+  function sample(x, z) {
+    const u = Math.abs(T.MathUtils.euclideanModulo(x + 1022, 2044) - 1022),
+      v = Math.abs(T.MathUtils.euclideanModulo(z + 1022, 2044) - 1022);
+    const i = Math.floor(u) + 1024 * Math.floor(v),
+      t = u % 1;
+    return lerp(lerp(data[i], data[i + 1], t), lerp(data[i + 1024], data[i + 1025], t), v % 1);
+  }
+  return (x, z) => {
+    const r = Math.hypot(x, z - 5.5);
+    const edge = Math.max(Math.abs(x) + Math.min(0, z) * 0.37, z, -z - 30400);
+    const long = sample(475 + x / 57, 480 + z / 57);
+    const med = sample(620 + x / 13, 397 + z / 13);
+    const rock = sample(307 + x / 3.5, 430 + z / 3.5);
+    const local = (sample(520 + x * 1.7, 370 + z * 1.7) - 1550) / 1250;
+    const rolling = Math.sin(x * 0.11 + z * 0.035) * Math.cos(z * 0.085) * 0.6;
+    const cut = smooth(edge, 340, 5500);
+    const ridge = smooth(edge, 110, 740) * Math.exp(-Math.abs(edge - 1300) / 2000);
+    const ribs = Math.abs(sample(237 + x / 3.1, 192 + z / 3.1) - 1720) * 0.026 * ridge;
+    const shoulder = smooth(edge, 20, 260) * Math.exp(-Math.abs(edge - 500) / 1700);
+    const talus = (Math.max(0, med - 1280) * 0.067 + Math.max(0, rock - 1700) * 0.028) * shoulder;
+    const mass = 0.64 * (Math.max(0, long - 850) * 1.06 + (med - 1550) * 0.48 + (rock - 1700) * 0.066) * cut;
+    const foothills = Math.max(0, rock - 1190) * 0.108 * smooth(edge, 160, 1800);
+    const floor = (rolling + local) * smooth(r, 5, 65) * (1 - smooth(r, 160, 460));
+    const horizon = smooth(-z, 30500, 43000) * (750 + 0.86 * (med - 1300) + 0.28 * (rock - 1300));
+    return (
+      horizon +
+      Math.max(0, mass + foothills + ribs + talus) +
+      floor +
+      smooth(r, 3.1, 10) *
+        (0.045 * Math.cos(x * 2.3) * Math.sin(z * 1.2) + 0.033 * Math.sin(x * 4 + z * 6)) *
+        (1 - smooth(r, 19, 90))
+    );
+  };
+}
+function surface(height, [soil, normal, rough, stone, aerial]) {
+  for (const t of [soil, normal, rough, stone, aerial]) {
+    t.wrapS = t.wrapT = T.RepeatWrapping;
+    t.anisotropy = 4;
+  }
+  for (const t of [soil, stone, aerial]) t.colorSpace = T.SRGBColorSpace;
+  // Nonuniform spacing keeps close gravel and the entire horizon connected
+  // with no chunk seams. At the pivot the interval is about 14 cm.
+  const n = 784,
+    geometry = new T.PlaneGeometry(1, 1, n, n);
+  geometry.rotateX(-Math.PI / 2);
+  const { position, uv } = geometry.attributes;
+  const axis = (t) => Math.sign(t) * (0.13 * Math.abs(t) + 54000 * Math.pow(Math.abs(t) / (n / 2), 4.4));
+  const coords = Array.from({ length: n + 1 }, (_, i) => axis(i - n / 2));
+  for (let j = 0; j <= n; j++)
+    for (let i = 0; i <= n; i++) {
+      const x = coords[i],
+        z = coords[j] + 5.5,
+        k = j * (n + 1) + i;
+      position.setXYZ(k, x, height(x, z), z);
+      uv.setXY(k, x / 4, -z / 4);
+    }
+  geometry.computeVertexNormals();
+  const mat = new T.MeshStandardMaterial({
+    map: soil,
+    roughnessMap: rough,
+    normalMap: normal,
+    normalScale: new T.Vector2(1.4, 1.4),
+  });
+  const impact = { value: new T.Vector2(1e6, 1e6) };
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { impact, rockTex: { value: stone }, valleyTex: { value: aerial } });
+    shader.vertexShader =
+      'varying vec3 coord; varying float slope;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\ncoord=position; slope=normal.y;',
+      );
+    shader.fragmentShader =
+      'uniform vec2 impact; uniform sampler2D rockTex, valleyTex; varying vec3 coord; varying float slope;\n' +
+      shader.fragmentShader
+        .replace(
+          '#include <map_fragment>',
+          `
+      #include <map_fragment>
+      float d=length(coord-cameraPosition);
+      vec2 p=coord.xz;
+      vec3 broad=texture2D(valleyTex,p/1900.+texture2D(valleyTex,p/5470.).rg*.52).rgb;
+      vec3 mottling=texture2D(valleyTex,mat2(.71,-.71,.71,.71)*p/358.).rgb;
+      vec3 basin=(broad*.52+mottling*.3+texture2D(valleyTex,mat2(.81,.59,-.59,.81)*p/891.).rgb*.18)*vec3(1.68,1.92,2.11);
+      vec3 fine=texture2D(map,p/41.).rgb;
+      vec3 earth=mix(diffuseColor.rgb,fine,smoothstep(10.,78.,d));
+      earth=mix(earth,basin*(.65+fine.g*2.4),smoothstep(48.,495.,d));
+      vec2 cliffUV=(p+vec2(.27,.73)*coord.y)/290.;
+      vec3 stone=texture2D(rockTex,cliffUV).rgb*vec3(2.05,1.43,1.06);
+      vec3 cutStone=texture2D(rockTex,vec2(p.x+p.y*.42,coord.y)*.008).rgb;
+      stone*=.41+cutStone.r*3.9;
+      float cliff=1.-smoothstep(.49,.994,slope);
+      float strata=.93+.07*sin(.38*coord.y+broad.g*14.);
+      diffuseColor.rgb=mix(earth,stone*strata,cliff*.88);
+      diffuseColor.rgb*=.63+.8*texture2D(valleyTex,p/8400.).r;
+      // The compacted road bed, softer shoulders and twin ruts are sampled
+      // in world space, remaining aligned across the entire flight.
+      float road=abs(p.x+sin(.0027*p.y)*136.+sin(.00071*p.y)*300.+sin(.011*p.y)*18.-70.);
+      float branch=abs(p.x+p.y*.65+sin(.005*p.y)*48.-33.);
+      float crossRoad=abs(mod(p.y+sin(.001*p.x)*245.+2100.,3500.)-1750.);
+      float access=p.x-.24*p.y+186.-52.*sin(p.y*.003);
+      float along=mod(p.y+${stationStart}.+.5*${stationSpacing}.,${stationSpacing}.)-.5*${stationSpacing}.;
+      float pad=max(abs(access+67.)-65.,abs(along)-40.);
+      float link=abs(along+clamp(access,-2300.,0.)*.06+12.*sin(access*.006));
+      float side=abs(mod(access+sin(p.y*.0017)*83.+950.,1900.)-950.);
+      float width=min(min(min(road,branch),crossRoad),min(abs(access),min(side,link)));
+      float border=clamp(fwidth(width),.75,16.);
+      float weight=(1.-smoothstep(5.-border,6.+border,width))*smoothstep(.8,.987,slope);
+      float apron=1.-smoothstep(-4.,4.,pad+fine.r*6.);
+      float gravel=1.-smoothstep(6.,15.+border,width);
+      // Discontinuous vegetation patches with a soft fade to avoid sparkling at altitude.
+      vec2 tile=p/6.;
+      vec2 cell=floor(tile);
+      vec2 scatter=fract(sin(vec2(dot(cell,vec2(12.71,31.17)),dot(cell,vec2(53.9,7.3))))*4271.5);
+      float spot=length(fract(tile)-.17-.66*scatter);
+      float scrub=(1.-smoothstep(.045,.17,spot))*smoothstep(.24,.79,scatter.x+mottling.g-.19);
+      diffuseColor.rgb*=1.-scrub*.81*smoothstep(40.,120.,d)*(1.-smoothstep(1300.,3100.,d));
+      vec3 dust=vec3(.65,.51,.36)*(.79+fine.x);
+      diffuseColor.rgb=mix(diffuseColor.rgb,dust,(.34*gravel+.62*weight)*(1.-smoothstep(.14,.35,1.-slope)));
+      diffuseColor.rgb=mix(diffuseColor.rgb,dust*.79,apron*.88);
+      diffuseColor.rgb*=1.-.34*(1.-smoothstep(.2,.65+border,abs(width-1.3)))*weight;
+      diffuseColor.rgb*=1.-.22*(1.-smoothstep(.4,1.5+border,abs(width-6.)))*gravel;
+      float scorch=length(p-impact)*(.81+fine.g*1.8);
+      diffuseColor.rgb*=.26+.74*smoothstep(2.,18.,scorch);
+      diffuseColor.rgb*=vec3(.79,.72,.7);
+      diffuseColor.rgb*=.6+.4*smoothstep(.06,.8,slope);
+      diffuseColor.rgb*=.45+.55*smoothstep(2.2,3.35,distance(coord.xz,vec2(0.,5.5)));
+    `,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `
+      #include <roughnessmap_fragment>
+      roughnessFactor=max(roughnessFactor,.76);
+    `,
+        );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <fog_fragment>',
+      `
+      #ifdef USE_FOG
+        // More dust collects on the basin floor. Preserve sidelight on high
+        // ridgelines instead of fading an entire range to one fog color.
+        float highland=smoothstep(100.,1850.,coord.y);
+        float opacity=1.-exp(-fogDensity*fogDensity*vFogDepth*vFogDepth);
+        vec3 air=mix(fogColor*vec3(1.08,1.,.92),fogColor*vec3(.88,.93,1.),highland);
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,air,opacity*(.955-.24*highland));
+      #endif
+    `,
+    );
+  };
+  const land = new T.Group();
+  land.userData.impact = impact.value;
+  // Cull the terrain by tile without recomputing normals at the tile edges.
+  const cells = 56;
+  for (let y = 0; y < n; y += cells)
+    for (let x = 0; x < n; x += cells) {
+      const tile = new T.PlaneGeometry(1, 1, cells, cells);
+      for (const name of ['position', 'normal', 'uv']) {
+        const attr = tile.attributes[name],
+          src = geometry.attributes[name],
+          stride = attr.itemSize;
+        for (let j = 0; j <= cells; j++) {
+          const start = ((y + j) * (n + 1) + x) * stride;
+          attr.array.set(src.array.subarray(start, start + (cells + 1) * stride), j * (cells + 1) * stride);
+        }
+      }
+      tile.computeBoundingSphere();
+      const patch = new T.Mesh(tile, mat);
+      patch.receiveShadow = true;
+      land.add(patch);
+    }
+  geometry.dispose();
+  return land;
+}
+function scatter(height, rock, plant) {
+  let seed = 73537;
+  const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
+  const group = new T.Group(),
+    tmp = new T.Object3D(),
+    tint = new T.Color();
+  function instances(source, count, pose, shadow) {
+    const mesh = new T.InstancedMesh(source.geometry, source.material, count);
+    for (let i = 0; i < count; i++) {
+      tmp.rotation.set(0, random() * 6.28, 0);
+      pose(i);
+      tmp.updateMatrix();
+      mesh.setMatrixAt(i, tmp.matrix);
+      mesh.setColorAt(i, tint.setScalar(0.55 + random() * 0.56));
+    }
+    mesh.castShadow = shadow;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  const polar = (radius) => {
+    const a = random() * Math.PI * 2;
+    const x = radius * Math.sin(a),
+      z = radius * Math.cos(a) + 5.5;
+    tmp.position.set(x, height(x, z), z);
+  };
+  const boulder = rock.children[0];
+  boulder.geometry.center();
+  boulder.geometry.computeBoundingSphere();
+  boulder.material.color.setHex(0xd1b69a);
+  instances(
+    boulder,
+    52,
+    (i) => {
+      const radius = 4 + random() ** 2 * 44;
+      polar(radius);
+      const scale = (0.14 + random() ** 2 * Math.min(2, radius * 0.042)) / boulder.geometry.boundingSphere.radius;
+      tmp.scale.set(scale, scale * (0.63 + random() * 0.42), scale);
+      tmp.rotation.z = random() * 0.6;
+    },
+    true,
+  );
+  for (const plantMesh of plant.children) {
+    plantMesh.material.color.setHex(0xd9ae66);
+    plantMesh.material.alphaTest = 0.48;
+    plantMesh.material.transparent = false;
+    instances(
+      plantMesh,
+      15,
+      () => {
+        polar(4.1 + random() ** 1.4 * 34);
+        tmp.scale.setScalar(0.26 + random() * 0.72);
+      },
+      true,
+    );
+  }
+  const chips = new T.IcosahedronGeometry(1, 0);
+  const stone = new T.MeshStandardMaterial({ color: 0x907157, roughness: 1, flatShading: true });
+  instances(
+    { geometry: chips, material: stone },
+    4400,
+    () => {
+      const r = 2.75 + random() ** 1.55 * 26;
+      polar(r);
+      const s = 0.014 + random() ** 4 * Math.min(0.21, 0.016 * r);
+      tmp.rotation.x = random() * 0.43;
+      tmp.scale.set(s, s * (0.3 + random() * 0.45), s * (0.5 + random()));
+    },
+    true,
+  );
+  // Individual curved dry stems arranged in clumps with dark roots.
+  const verts = [],
+    colors = [];
+  for (let i = 0; i < 46; i++) {
+    const a = random() * Math.PI * 2,
+      x = Math.cos(a),
+      z = Math.sin(a),
+      r = random() * 0.18;
+    const h = 0.14 + random() * 0.3,
+      w = 0.004 + random() * 0.008;
+    const green = 0.28 + random() * 0.26;
+    verts.push(
+      x * r - z * w,
+      0,
+      z * r + x * w,
+      x * r + z * w,
+      0,
+      z * r - x * w,
+      x * (r + 0.05),
+      h * 0.64,
+      z * (r + 0.05),
+      x * (r + 0.05),
+      h * 0.64,
+      z * (r + 0.05),
+      x * r + z * w,
+      0,
+      z * r - x * w,
+      x * (r + 0.17),
+      h,
+      z * (r + 0.17),
+    );
+    for (const f of [0.12, 0.12, 0.85, 0.85, 0.12, 1]) colors.push(f * green * 1.65, f * green, f * 0.115);
+  }
+  const grass = new T.BufferGeometry();
+  grass.setAttribute('position', new T.Float32BufferAttribute(verts, 3));
+  grass.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
+  const straw = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
+  grass.computeVertexNormals();
+  instances(
+    { geometry: grass, material: straw },
+    1000,
+    () => {
+      const cluster = Math.floor(random() * 67);
+      const angle = cluster * 2.4;
+      const r = 6 + (cluster % 16) * 2.35;
+      const x = r * Math.cos(angle) + random() * 5 - 2.5,
+        z = r * Math.sin(angle) + random() * 5 + 3;
+      tmp.position.set(x, height(x, z), z);
+      if (Math.hypot(x, z - 5.5) < 3.7) tmp.position.y = -5;
+      tmp.scale.setScalar(0.28 + random() ** 2 * 1.24);
+    },
+    true,
+  );
+  // Far scrub uses low round crowns with a shadowed underside.
+  const crown = new T.IcosahedronGeometry(1, 0);
+  const shades = [];
+  for (let i = 0; i < crown.attributes.position.count; i++) {
+    const f = 0.5 + 0.5 * smooth(crown.attributes.position.getY(i), -0.5, 0.6);
+    shades.push(0.32 * f, 0.234 * f, 0.113 * f);
+  }
+  crown.setAttribute('color', new T.Float32BufferAttribute(shades, 3));
+  instances(
+    { geometry: crown, material: new T.MeshLambertMaterial({ vertexColors: true }) },
+    10800,
+    (i) => {
+      const cluster = Math.floor(i / 15),
+        angle = cluster * 2.4;
+      const r = 63 + (cluster % 80) * 3.4;
+      const x = r * Math.cos(angle) + random() * 15 - 7,
+        z = r * Math.sin(angle) + random() * 15 - 2;
+      tmp.position.set(x, height(x, z) - 0.025, z);
+      const f = 0.12 + random() ** 3 * 0.53;
+      tmp.scale.set(f, 0.65 * f, f * 0.72);
+    },
+    false,
+  );
+  return group;
+}
+export async function valley(scene) {
+  const loader = new T.TextureLoader(),
+    gl = new GLTFLoader();
+  const [buffer, sky, boulder, plant, ...maps] = await Promise.all([
+    new T.FileLoader().setResponseType('arraybuffer').loadAsync(path + 'canyon.i16'),
+    new HDRLoader().loadAsync(path + 'table_mountain_2_puresky.hdr'),
+    gl.loadAsync(path + 'namaqualand_boulder_04.gltf'),
+    gl.loadAsync(path + 'shrub_02.gltf'),
+    ...[
+      'dry_ground_rocks-Diffuse',
+      'dry_ground_rocks-nor_gl',
+      'dry_ground_rocks-Rough',
+      'quarry_wall-Diffuse',
+      'dirt_aerial_02-Diffuse',
+    ].map((k) => loader.loadAsync(path + k + '.jpg')),
+  ]);
+  const height = heights(new Int16Array(buffer));
+  const land = surface(height, maps),
+    detail = scatter(height, boulder.scene, plant.scene);
+  land.add(outposts(height), scrubBelt(height));
+  scene.add(land, detail);
+  sky.mapping = T.EquirectangularReflectionMapping;
+  // Clamp the tiny solar disc before convolution. Direct sunlight is provided
+  // by the shadow-casting directional source.
+  const pixels = sky.image.data;
+  for (let i = 0; i < pixels.length; i += 4) {
+    const luminance = T.DataUtils.fromHalfFloat(pixels[i + 1]);
+    if (luminance > 8)
+      for (let c = 0; c < 3; c++)
+        pixels[i + c] = T.DataUtils.toHalfFloat((T.DataUtils.fromHalfFloat(pixels[i + c]) * 8) / luminance);
+  }
+  scene.environment = sky;
+  const dome = new T.Mesh(
+    new T.SphereGeometry(145000, 48, 24),
+    new T.ShaderMaterial({
+      side: T.BackSide,
+      depthWrite: false,
+      uniforms: { skyMap: { value: sky } },
+      vertexShader: `
+    varying vec3 dir;
+    void main(){ dir=position; gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);gl_Position.z=gl_Position.w; }
+    `,
+      fragmentShader: `
+    varying vec3 dir;
+    uniform sampler2D skyMap;
+    void main(){
+      vec3 d=normalize(dir);
+      float elevation=asin(clamp(d.y,-1.,1.));
+      vec2 uv=vec2(fract(atan(d.z,d.x)*.15915494+.343),.5+pow(max(0.,elevation)/1.5708,.54)*.5);
+      vec3 col=texture2D(skyMap,uv).rgb*vec3(1.37,1.18,1.16);
+      col=pow(col,vec3(1.23));
+      vec3 haze=vec3(.34,.4,.515);
+      float fade=smoothstep(-.012,.06,d.y);
+      gl_FragColor=vec4(mix(haze,col,fade),1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+    }),
+  );
+  dome.frustumCulled = false;
+  dome.renderOrder = -100;
+  scene.add(dome);
+  scene.backgroundIntensity = 1.1;
+  scene.environmentIntensity = 0.66;
+  scene.backgroundRotation.y = 1.1;
+  scene.environmentRotation.y = -0.98;
+  const haze = new T.FogExp2(0x9eacc1, 0.000109);
+  scene.fog = haze;
+  return { dome, haze, height, land, detail };
+}

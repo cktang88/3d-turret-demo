@@ -1,4 +1,6 @@
 const paths = {
+  sound: 'M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14',
+  silent: 'M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6-6 6',
   aim: 'M12 1v6m0 10v6M1 12h6m10 0h6M12 12h.01M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0',
   tools: 'M3 6h4m4 0h10M3 18h10m4 0h4M7 3h4v6H7zM13 15h4v6h-4z',
   map: 'M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17m6-14v17',

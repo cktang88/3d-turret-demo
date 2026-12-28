@@ -3,7 +3,8 @@
 ## Project and visual direction
 
 - [Original demo](https://github.com/cktang88/3d-turret-demo/tree/c799959f625d365f38973b8db01631a1590731c2) supplied the simulation, target designs and starting camera rig. The original research remains in [RESEARCH.md](RESEARCH.md).
-- [Desert panorama](public/range.png) was generated for this project. The brief specified a wide Nevada testing valley, layered ochre ridges in blue haze, low light from the right, a gravel foreground, sparse buildings and towers. It serves as the close camera backdrop and the reflection source. The aerial landscape is separate procedural geometry. No photographic location or real turret design was copied.
+- [Desert panorama](references/desert-benchmark.png) was generated for this project. The brief specified a wide Nevada testing valley, layered ochre ridges in blue haze, low light from the right, a gravel foreground, sparse buildings and towers. It is kept as the visual benchmark for the independent frame reviews. The game renders the valley in 3D.
+- [Turret photographs and design notes](TURRET_REFERENCES.md) and [crew display photographs](DISPLAY_REFERENCES.md) document the hardware, switchgear and inset screens used for visual reference.
 - [Barlow Condensed Bold](https://fonts.google.com/specimen/Barlow+Condensed) is bundled locally with its [SIL Open Font License](public/OFL.txt). [Font source](https://github.com/google/fonts/tree/main/ofl/barlowcondensed).
 
 ## Rendering
@@ -11,7 +12,7 @@
 | Reference | Implementation |
 | --- | --- |
 | [Three.js r182 MeshStandardMaterial](https://threejs.org/docs/pages/MeshStandardMaterial.html) | Metallic and rough finishes, canvas paint wear, microrelief and emissive lights in [armor.js](src/armor.js). |
-| [Three.js PMREMGenerator](https://threejs.org/docs/pages/PMREMGenerator.html) | Three.js prefilters the cube environment for rough reflections. The panorama is low dynamic range. |
+| [Three.js PMREMGenerator](https://threejs.org/docs/pages/PMREMGenerator.html) | Three.js prefilters the HDR environment for rough reflections. |
 | [LightProbeGenerator documentation](https://threejs.org/docs/pages/LightProbeGenerator.html) and [source](https://github.com/mrdoob/three.js/blob/r182/examples/jsm/lights/LightProbeGenerator.js) | A one-time cube capture of the lit range produces a spherical harmonic diffuse probe. This approximation of indirect light is local to the turret. It does not recompute bounced light for moving objects. |
 | [pmndrs/postprocessing](https://github.com/pmndrs/postprocessing#readme) 6.39.6 | [world.js](src/world.js) combines a render pass, AO, bloom, neutral tone mapping, vignette and SMAA. Floating-point buffers depend on GPU support. |
 | [N8AO](https://github.com/N8python/n8ao#readme) 2.1.2 | Half-resolution N8AOPostPass follows RenderPass in the high preset for near-camera contact shading. Gamma correction is left to the output pipeline. |
@@ -19,3 +20,43 @@
 | [realism-effects](https://www.npmjs.com/package/realism-effects) | Checked package compatibility while considering screen-space GI. Chose probe lighting to avoid temporal history across camera changes. No dependency installed. |
 
 The exact installed versions are in [package-lock.json](package-lock.json). Performance mode bypasses the effects composer and keeps the probe, PBR materials, direct shadows and particles. Software renderers default to this mode.
+
+## Landscape sources
+
+- [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/) via Mapzen, [source attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md). The USGS elevation data around Grand Canyon was decoded from [Terrarium tiles](https://s3.amazonaws.com/elevation-tiles-prod/terrarium/11/385/802.png), zoom 11, columns 385–388, rows 802–805. The 1024² little-endian signed 16-bit meter grid in `public/valley/canyon.i16` is mirrored, rescaled and carved into a fictional basin by [valley.js](src/valley.js).
+- Poly Haven [CC0 license](https://polyhaven.com/license). [Table Mountain 2 Pure Sky](https://polyhaven.com/a/table_mountain_2_puresky) by Greg Zaal with sky edits by Jarod Guest supplies the 2K HDR environment. [Dry Ground Rocks](https://polyhaven.com/a/dry_ground_rocks) supplies albedo, normal and roughness. [Dirt Aerial 02](https://polyhaven.com/a/dirt_aerial_02) by Rob Tuytel and [Quarry Wall](https://polyhaven.com/a/quarry_wall) by Dimitrios Savva supply larger-scale color.
+- [Shrub 02](https://polyhaven.com/a/shrub_02) by Rico Cilliers and [Namaqualand Boulder 04](https://polyhaven.com/a/namaqualand_boulder_04) by Jenelle van Heerden are CC0 scans. Simplified offline with [meshoptimizer](https://github.com/zeux/meshoptimizer) and instanced across the range.
+- [Mote](https://github.com/3merillon/mote#requirements) informed the review of detail at different distances. Its WebGPU requirements would narrow browser support, so this project uses WebGL 2 with terrain tiles and a finer grid near the turret.
+- Other Poly Haven studies included [Drackenstein Quarry](https://polyhaven.com/a/drackenstein_quarry_puresky), [Kloofendal](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky), [Kloppenheim](https://polyhaven.com/a/kloppenheim_02_puresky), [Rocky Terrain](https://polyhaven.com/a/rocky_terrain_02) and [Dry Ground](https://polyhaven.com/a/dry_ground_01).
+
+Other sky studies included [Wasteland Clouds](https://polyhaven.com/a/wasteland_clouds_puresky), [Table Mountain 1](https://polyhaven.com/a/table_mountain_1_puresky), [Kloppenheim 06](https://polyhaven.com/a/kloppenheim_06_puresky), [Industrial Sunset 02](https://polyhaven.com/a/industrial_sunset_02_puresky), [Industrial Sunset](https://polyhaven.com/a/industrial_sunset_puresky), [Evening Road 01](https://polyhaven.com/a/evening_road_01_puresky), [Rocky Ridge](https://polyhaven.com/a/rocky_ridge_puresky), [Rustig Koppie](https://polyhaven.com/a/rustig_koppie_puresky), [Citrus Orchard Road](https://polyhaven.com/a/citrus_orchard_road_puresky).
+
+## Motion, smoke and sound
+
+These are links to archival references. The game uses original effects. Individual source pages provide the archive credits and licenses.
+
+- [Afghanistan, 2009](https://commons.wikimedia.org/wiki/File:Firing_rounds_with_an_M777_Howitzer_Afghanistan_2009.jpg) informed the brief white core and two amber lobes of the muzzle flash.
+- [US Marine Corps M777A2](https://commons.wikimedia.org/wiki/File:United_States_Marine_Corps_M777A2-155mm-howitzer.jpg), [Kandahar, 2009](https://commons.wikimedia.org/wiki/File:Flares_fired_by_M777_howitzers_to_illuminate_during_Operation_Tora_Arwa_V_in_the_Kandahar_province_Aug._2_2009.jpg) and [3rd Cavalry Regiment](https://commons.wikimedia.org/wiki/File:3rd_Cavalry_Regiment_m777_howitzer.jpg) informed the paired smoke clouds, dust spread and light falloff.
+- [Mosul archival footage, November 2016](https://commons.wikimedia.org/wiki/File:Coalition_airstike_destroys_an_ISIS_headquarters_building_near_Mosul,_Iraq_November_2016.webm). The 3–7 second interval and later plume informed the timing of the flash, expanding debris and lingering dust. The footage depicts a different kind and scale of event.
+- The three sounds in `public/audio` are original effects generated with Sound, trimmed and encoded as MP3. [audio.js](src/audio.js) mixes them in Web Audio.
+
+## Proving grounds and range scenery
+
+The ground-level views show broad strips of graded earth, uneven scrub and pale hardware against the soil. The aerial and panoramic views show how access roads cut across the flats and buildings cluster together. The service road, survey panels, camera posts and tree belts in the demo are fictional.
+
+- [Yuma artillery test](https://commons.wikimedia.org/wiki/File:M109A6_Paladin_Testing_at_YPG.jpg)
+- [Yuma ramp and graded tracks](https://commons.wikimedia.org/wiki/File:M1A2_Abrams_ramp_test_at_YPG.jpg)
+- [Yuma blast and roadside](https://commons.wikimedia.org/wiki/File:Explosion_at_US_Army_Yuma_Proving_Ground.jpg)
+- [Yuma desert vegetation](https://commons.wikimedia.org/wiki/File:US_Army_YPG_JAGM_Testing_with_AH-64.jpg)
+- [Yuma valley floor](https://commons.wikimedia.org/wiki/File:NASA_Orion_Capsule_Parachute_Assembly_System_test_at_U.S._Army_Yuma_Proving_Ground.jpg)
+- [Dugway panorama](https://commons.wikimedia.org/wiki/File:Dugway-proving-grounds-zoom-2.jpg)
+- [Fort Irwin aerial view](https://commons.wikimedia.org/wiki/File:2009-0727-CA-FortIrwin.jpg)
+- [Fort Irwin tracks and earthworks](https://commons.wikimedia.org/wiki/File:Fort_Irwin_training.jpg)
+
+Range overviews consulted include [Yuma Proving Ground](https://en.wikipedia.org/wiki/Yuma_Proving_Ground), [White Sands Missile Range](https://en.wikipedia.org/wiki/White_Sands_Missile_Range), [Dugway Proving Ground](https://en.wikipedia.org/wiki/Dugway_Proving_Ground), [Aberdeen Proving Ground](https://en.wikipedia.org/wiki/Aberdeen_Proving_Ground), [Fort Irwin National Training Center](https://en.wikipedia.org/wiki/Fort_Irwin_National_Training_Center), [Tonopah Test Range](https://en.wikipedia.org/wiki/Tonopah_Test_Range).
+
+## Visual review
+
+An independent reviewer compared the rendered frames against the [original concept](references/desert-benchmark.png). The first 3D pass scored 4/10 and the second 6/10. These are subjective assessments of earlier builds. The reviewer called out geometric vegetation, flat haze and illegible projectile paint at magnification. Subsequent passes reduced the distant crowns, layered in scattered trees, changed the fog over high terrain and moved the markings off the metal bands. The road and survey network was added after that review.
+
+To repeat the comparison, use the 60 mm preset and Hex Plate, turn on High in Workshop and fire once. Check the muzzle and slide in the first third of a second. Check the case, horizon and terrain during climb, at the apex and on descent. Pause with P to inspect a frame. Check the contact flash, settled dust, then the trajectory and report. Repeat with Performance and a portrait viewport. Wind and dispersion vary on each run.

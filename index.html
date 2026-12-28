@@ -12,14 +12,15 @@
       <canvas id="game-canvas"></canvas>
       <div id="loading">LOADING RANGE…</div>
       <header>
-        <div class="brand"><i></i>TURRET <em>LAB</em></div>
+        <div class="brand">TURRET LAB <small id="station"></small></div>
         <nav>
           <button id="home" class="active" data-icon="aim">Range</button>
           <button data-open="workshop" data-icon="tools">Workshop</button>
           <button id="map-btn" data-icon="map">Map</button>
         </nav>
         <div class="utilities">
-          <button id="pause" title="Pause (P)" data-icon="pause"></button>
+          <button id="mute" title="Mute sound" data-icon="sound"></button
+          ><button id="pause" title="Pause (P)" data-icon="pause"></button>
           <button data-open="help" title="Controls" data-icon="help"></button>
           <button id="fullscreen-btn" title="Fullscreen (F)" data-icon="full"></button>
         </div>
@@ -27,16 +28,17 @@
       <div class="stats">
         <div><small>Score</small><b id="score">0</b></div>
         <div><small>Hits</small><b id="hit-count">0</b></div>
-        <div><small>Remaining</small><b id="targets-left">6</b></div>
+        <div><small>Targets</small><b id="targets-left">6</b></div>
       </div>
       <div id="wind">
         <div id="wind-dial"><span id="wind-arrow" data-icon="arrow"></span></div>
         <div><small>Wind</small><b id="wind-speed"></b></div>
       </div>
       <div id="map-labels" hidden></div>
-      <div id="markers"></div>
+
       <div id="impact-toast" role="status"></div>
       <div id="view"></div>
+      <button id="skip">Back to range</button>
       <section id="dock">
         <div class="selection">
           <button id="previous" title="Previous target" data-icon="left"></button>
@@ -64,6 +66,12 @@
       </footer>
       <dialog id="workshop">
         <h2>Workshop</h2>
+        <div class="platform">Platform <b id="variant"></b></div>
+        <div class="presets">
+          <button data-bore="30">Light <small>30 mm</small></button>
+          <button data-bore="60">Medium <small>60 mm</small></button>
+          <button data-bore="155">Heavy <small>155 mm</small></button>
+        </div>
         <div class="mode-label">SHOT MODE</div>
         <div class="mode-switch">
           <button class="mode active" data-mode="focused">
@@ -113,12 +121,15 @@
       <dialog id="report">
         <h2>Shot report</h2>
         <div id="shot-report"></div>
+        <button id="review">View full trajectory</button>
       </dialog>
       <dialog id="help">
         <h2>Controls</h2>
+        <label for="volume">Sound level <output id="volume-value"></output></label
+        ><input type="range" min="0" max="100" value="68" id="volume" />
         <p>
-          Clear all six targets. Select a diamond or open the target list, then fire when ready. Adjust your build
-          in Workshop to reach distant targets.
+          Clear all six targets. Select a target on the map or open the target list, then fire when ready. Adjust
+          your build in Workshop to reach distant targets.
         </p>
         <div class="stat">Next target <kbd>Tab</kbd></div>
         <div class="stat">Fire <kbd>Space</kbd></div>

@@ -13,10 +13,12 @@ Open the local URL printed by Vite. Use **Space** to fire, **Tab** to cycle targ
 
 ## Visuals and controls
 
-Use a WebGL 2 browser. **Workshop → Graphics** switches between High (ambient occlusion, bloom, tone mapping and SMAA) and Performance (direct rendering at a reduced pixel budget). The close view layers the 3D turret, shadows and wind-blown dust over a fixed panorama. The diamonds are target shortcuts. Use **Map** for spatially accurate target positions. The shell camera and trajectory view use a separate 3D landscape. See [graphics references and asset credits](REFERENCES.md).
+Use a WebGL 2 browser. **Workshop → Graphics** switches between High (ambient occlusion, bloom, tone mapping and SMAA) and Performance (direct rendering at a reduced pixel budget). The turret, flight and impact cameras share one continuous landscape. See [graphics references and asset credits](REFERENCES.md), [turret photographs](TURRET_REFERENCES.md) and [crew display photographs](DISPLAY_REFERENCES.md).
 
+- Use the speaker key to mute sound or open **?** to adjust the sound level. Audio starts with the first interaction.
+- Change caliber under **Workshop** to swap between Kestrel RWS (below 50 mm), Jackal IFV (50–149 mm) and Goliath SP (150 mm and above).
 - Drag to orbit, use the wheel to zoom and select **Range** to reset the view.
-- Choose a diamond, select a map label or open the target name for the full list.
+- Select a map label or open the target name for the full list.
 - Use **WASD** for manual aim. Selecting a target restores automatic aiming.
 - **P** pauses and **M** toggles the map. After impact, open **Shot report** in the footer to inspect the last flight.
 - Open **Workshop** to change shot mode and adjust the build. Expand **Performance data** for the calculated statistics.
@@ -30,7 +32,9 @@ This is a game prototype driven by a real-unit ballistics model calibrated again
 
 Rapier simulates the fall and ground contact of pieces from cleared targets. Everything else comes from the systems in `src/sim/`: turret motors accelerate against computed inertia with torque and power limits, shells fly under gravity, Mach-dependent drag with altitude density, and random wind from a fire-control solution, and impacts convert retained velocity into energy, penetration, and splash.
 
-On fire the camera follows the shell, then a side view shows the full trajectory with a shot report: muzzle and impact speed, apex, flight time, aimed versus actual range, deviation, impact energy, and wind.
+Recoil uses a damped slide. Each shot adds momentum to any remaining return motion, so closely spaced shots behave differently from isolated ones. Camera shake and visible travel are tuned for the game.
+
+The flight camera uses variable playback speed and an artistic roll. The trajectory line appears only in the review. On fire the camera follows the shell, then a side view shows the full trajectory with a shot report: muzzle and impact speed, apex, flight time, aimed versus actual range, deviation, impact energy, and wind.
 
 Magazine capacity trades more shots for a longer refill. Changing capacity does not grant free rounds. Repeated shots heat the barrel; heavy barrels absorb more, and firing pauses while it cools. Focused shots carry full mass and charge; burst shells are lighter, shorter-ranged, and carry more explosive payload.
 

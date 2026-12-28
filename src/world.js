@@ -1,3 +1,4 @@
+import { valley } from './valley.js';
 import * as T from 'three';
 import { LightProbeGenerator } from 'three/addons/lights/LightProbeGenerator.js';
 import {
@@ -103,74 +104,28 @@ function particles(scene) {
   };
 }
 
-// Coarse elevation outside the playable valley for aerial cameras.
-function terrain() {
-  const geo = new T.PlaneGeometry(180000, 180000, 240, 240);
-  geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position;
-  const colors = [];
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i),
-      z = pos.getZ(i);
-    const hill = Math.max(0, Math.abs(x) - 11000, z - 3000, -z - 32000);
-    const n = Math.random() * 0.38 + 0.31 * Math.sin(x * 0.0006 + z * 0.0004) + 0.31;
-    pos.setY(i, -0.2 + Math.min(hill * 0.4, 3200) * n);
-    colors.push(0.33 + n * 0.18, 0.19 + n * 0.13, 0.095 + n * 0.1);
-  }
-  geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
-  geo.computeVertexNormals();
-  const field = document.createElement('canvas');
-  field.width = field.height = 1024;
-  const ctx = field.getContext('2d');
-  ctx.fillStyle = '#c4b6a4';
-  ctx.fillRect(0, 0, 1024, 1024);
-  for (let size = 4; size <= 1024; size *= 2) {
-    const layer = document.createElement('canvas');
-    layer.width = layer.height = size;
-    const noise = layer.getContext('2d');
-    const pixels = noise.createImageData(size, size);
-    for (let i = 0; i < pixels.data.length; i += 4) {
-      const v = Math.random() * 170 + 85;
-      pixels.data.set([v, v, v, 255], i);
-    }
-    noise.putImageData(pixels, 0, 0);
-    ctx.globalAlpha = 0.25;
-    ctx.drawImage(layer, 0, 0, 1024, 1024);
-  }
-  const soil = new T.CanvasTexture(field);
-  soil.wrapS = soil.wrapT = T.RepeatWrapping;
-  soil.repeat.set(36, 36);
-  soil.anisotropy = 4;
-  return new T.Mesh(geo, new T.MeshStandardMaterial({ map: soil, vertexColors: true, roughness: 1 }));
-}
-
 export async function world(renderer, scene, camera) {
-  const bg = await new T.TextureLoader().loadAsync('/range.png');
-  bg.colorSpace = T.SRGBColorSpace;
-  const reflection = new T.WebGLCubeRenderTarget(128);
-  reflection.fromEquirectangularTexture(renderer, bg);
-  const env = reflection.texture;
-  scene.add(new T.HemisphereLight(0xd8e8ff, 0xffdfbb, 0.68));
-  scene.environment = env;
-  scene.environmentIntensity = 0.62;
-  scene.background = env;
-  const land = terrain();
-  scene.add(land);
+  const { land, detail, height, dome, haze } = await valley(scene);
+  scene.add(new T.HemisphereLight(0xc7dbff, 0xf6cdab, 0.92));
+  detail.visible = false;
+  // Capture only the near field for indirect lighting. The dense terrain
+  // outside the pad does not have to be drawn six times during startup.
+  const pad = new T.Mesh(new T.CircleGeometry(32, 32), new T.MeshLambertMaterial({ color: 0xaa7852 }));
+  pad.rotation.x = -Math.PI / 2;
+  scene.add(pad);
+  land.visible = false;
   const cube = new T.WebGLCubeRenderTarget(32);
   const capture = new T.CubeCamera(0.1, 120000, cube);
   capture.position.set(-2.4, 2.2, 6.8);
   capture.update(renderer, scene);
   const probe = await LightProbeGenerator.fromCubeRenderTarget(renderer, cube);
-  probe.intensity = 1.35;
+  probe.intensity = 0.56;
   scene.add(probe);
   cube.dispose();
+  scene.remove(pad);
+  pad.geometry.dispose();
+  pad.material.dispose();
 
-  const floor = new T.Mesh(new T.PlaneGeometry(45, 45), new T.ShadowMaterial({ opacity: 0.64 }));
-  floor.receiveShadow = true;
-  floor.rotation.x = -Math.PI / 2;
-  scene.add(floor);
-  const sky = new T.Color('#afc6d5');
-  const fog = new T.FogExp2('#cabaa2', 0.000044);
   const fx = particles(scene);
   const hdr = renderer.extensions.has('EXT_color_buffer_float');
   const composer = new EffectComposer(renderer, { frameBufferType: hdr ? T.HalfFloatType : T.UnsignedByteType });
@@ -204,18 +159,28 @@ export async function world(renderer, scene, camera) {
   configure();
   return {
     fx,
+    height,
     resize(w, h) {
       composer.setSize(w, h);
-      bg.repeat.set(Math.min(1, w / h / 2.4), 1);
-      bg.offset.x = (1 - bg.repeat.x) / 2;
     },
-    draw(mode) {
+    draw(mode, impact) {
       const map = mode === 'map';
       const close = mode === 'aim' && camera.position.length() < 50;
-      land.visible = !close && !map;
-      floor.visible = close;
-      scene.background = close ? bg : map ? mapColor : sky;
-      scene.fog = close || map ? null : fog;
+      land.visible = !map;
+      detail.visible = close || mode === 'impact';
+      if (mode === 'impact' && impact) {
+        land.userData.impact.set(impact.x, impact.z);
+        detail.position.set(impact.x, height(impact.x, impact.z), impact.z - 10);
+        detail.scale.setScalar(1.25);
+      } else {
+        land.userData.impact.set(1e6, 1e6);
+        detail.position.set(0, 0, 0);
+        detail.scale.setScalar(1);
+      }
+      dome.visible = !map;
+      scene.background = map ? mapColor : null;
+      haze.density = mode === 'plot' ? 0.000025 : 0.000115;
+      scene.fog = map ? null : haze;
       ao.enabled = close && hdr;
       if (lite) renderer.render(scene, camera);
       else composer.render();
