@@ -1,4 +1,4 @@
-import { PHYS, effectiveRange, modeOf, windHeading, windSpeed } from './ballistics.js';
+import { PHYS, modeOf, windHeading, windSpeed } from './ballistics.js';
 import './telemetry.css';
 
 const km = (meters) => (meters / 1000).toFixed(1) + ' km';
@@ -60,7 +60,7 @@ export function createTelemetry() {
   compact.addEventListener('change', () => expand(!compact.matches));
   button.onclick = () => expand(data.hidden);
 
-  let lastKey, rangeKey, limit;
+  let lastKey;
   return function update(state, targets, mode, editing) {
     const b = state.build;
     const hide = mode !== 'aim' || editing || !b;
@@ -74,11 +74,7 @@ export function createTelemetry() {
     const key = [buildKey, state.selected, ...targets.map((t) => +t.alive)].join('/');
     if (key === lastKey) return;
     lastKey = key;
-    // The workshop derives its baseline range in focused mode.
-    if (buildKey !== rangeKey) {
-      limit = state.mode === 'focused' ? b.effectiveRangeM : effectiveRange(state.caliber, state.barrel, state.mode,b.speedScale);
-      rangeKey = buildKey;
-    }
+    const limit = b.activeRange;
     const sigma = Math.hypot(PHYS.SIGMA_ANG, b.sagRad);
     const dispersion = selected?.alive ? (selected.rangeM * sigma).toFixed(1) + ' m' : '—';
     const muzzle = Math.round(b.muzzleMs * modeOf(state.mode).velFrac);

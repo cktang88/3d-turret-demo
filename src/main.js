@@ -804,7 +804,18 @@ function refreshStatus() {
     $('alert').hidden=!issue;
     if(issue){
       $('alert').firstElementChild.textContent=issue[0];
-      $('alert').lastElementChild.textContent=issue[1];
+      const action = {
+        'Feed empty': ['Reload', reload],
+        'Paused': ['Resume', togglePause],
+        'Barrel overheated': ['Cool ×60', () => { state.fastService = true; }],
+        'Target out of range': ['Next target', nextTarget],
+      }[issue[0]];
+      $('resolve').hidden = !action;
+      $('alert').querySelector('span').textContent = issue[1];
+      if (action) {
+        $('resolve').textContent = action[0];
+        $('resolve').onclick = action[1];
+      }
     }
   }
   refreshWindHud();

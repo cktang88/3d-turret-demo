@@ -955,3 +955,12 @@ select {
 #workshop .workshop-body>label,#workshop label:has(select){margin:4px 0}
 #workshop .mode-switch{margin:6px 0}
 }
+#resolve {
+ pointer-events:auto;
+ margin-top:5px;
+ padding:6px 10px;
+ background:#56452d;
+ color:#ffdc99;
+ font:15px Barlow;
+ text-transform:uppercase;
+}
