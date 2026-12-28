@@ -1,3 +1,4 @@
+import { specs } from './target-specs.js';
 import * as T from 'three';
 
 // The same centerline and station spacing are used by the ground shader.
@@ -45,6 +46,7 @@ export function scrubBelt() {
 // Keep the service tracks, station pads and the gun's immediate surroundings
 // clear. Match the winding tracks used by the terrain material.
 export function openGround(x, z) {
+  if (specs.some((t) => (x - t.x) ** 2 + (z - t.z) ** 2 < t.radius ** 2)) return false;
   const access = x - serviceX(z);
   const along = z + stationStart - Math.round((z + stationStart) / stationSpacing) * stationSpacing;
   const cross = z + Math.sin(0.001 * x) * 245 + 350;

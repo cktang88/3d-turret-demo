@@ -1,3 +1,4 @@
+import { grouping } from './target-specs.js';
 import { PHYS, modeOf, windHeading, windSpeed } from './ballistics.js';
 import './telemetry.css';
 
@@ -82,11 +83,11 @@ export function createTelemetry() {
       speed,
       heading,
     ].join('/');
-    const key = [buildKey, state.selected, ...targets.map((t) => +t.alive)].join('/');
+    const key = [buildKey, state.manual, state.selected, ...targets.map((t) => +t.alive)].join('/');
     if (key === lastKey) return;
     lastKey = key;
     const limit = b.activeRange;
-    const sigma = Math.hypot(PHYS.SIGMA_ANG, b.sagRad);
+    const sigma = grouping(state.manual) * Math.hypot(PHYS.SIGMA_ANG, b.sagRad);
     const dispersion = selected?.alive ? (selected.rangeM * sigma).toFixed(1) + ' m' : '—';
     const muzzle = Math.round(b.muzzleMs * modeOf(state.mode).velFrac);
     data.innerHTML = `

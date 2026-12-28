@@ -194,7 +194,7 @@ export async function world(renderer, scene, camera) {
       scene.background = map ? mapColor : null;
       haze.density = mode === 'plot' ? 0.000025 : 0.00016;
       scene.fog = map ? null : haze;
-      ao.enabled = close && hdr;
+      ao.enabled = (close || mode === 'impact') && hdr;
       if (lite && !flight) renderer.render(scene, camera);
       else composer.render();
     },

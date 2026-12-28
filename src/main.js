@@ -1,3 +1,7 @@
+import { vehicle } from './range-vehicles.js';
+import { building } from './range-buildings.js';
+import { specs, grouping } from './target-specs.js';
+import { firstContact, groundCrossing } from './target-contact.js';
 import { impactStyle } from './impact-style.js';
 import { createTelemetry } from './telemetry.js';
 import { presets, feedOptions, automatic, capacity, stationWarning } from './station.js';
@@ -49,26 +53,6 @@ scene.add(sunlight);
 
 const mat = (color, metalness = 0, roughness = 0.7) =>
   new THREE.MeshStandardMaterial({ color, metalness, roughness });
-const dark = mat('#1b303a', 0.64, 0.4);
-const edge = mat('#90aeb3', 0.62, 0.38);
-const orange = new THREE.MeshStandardMaterial({ color: '#ffb367', emissive: '#9d481e', emissiveIntensity: 0.3 });
-function box(parent, dimensions, position, material, bevel = false) {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(...dimensions), material);
-  mesh.position.set(...position);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  parent.add(mesh);
-  return mesh;
-}
-function cylinder(parent, top, bottom, height, position, material, sides = 24) {
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(top, bottom, height, sides), material);
-  mesh.position.set(...position);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  parent.add(mesh);
-  return mesh;
-}
-
 // A display model. Its proportions are game tuned; its motion comes from the derived physics.
 const turretBase = new THREE.Group();
 turretBase.position.set(0, 0, 5.5);
@@ -113,69 +97,37 @@ function rebuildBarrel() {
   muzzleLocal.set(0, 0, -0.6 - length - 0.18);
 }
 
-const specs = [
-  { name: 'HEX PLATE', shape: 'hex', tier: 'LIGHT', hp: 2, rangeM: 6500, azDeg: -14, color: '#4ce1d2' },
-  { name: 'CORE BLOCK', shape: 'block', tier: 'HEAVY', hp: 4, rangeM: 10500, azDeg: 5, color: '#ffbc75' },
-  { name: 'RING', shape: 'ring', tier: 'LIGHT', hp: 2, rangeM: 14500, azDeg: 15, color: '#75d8ff' },
-  { name: 'WEDGE', shape: 'wedge', tier: 'MEDIUM', hp: 3, rangeM: 19000, azDeg: -7, color: '#ed91a8' },
-  { name: 'TOWER', shape: 'tower', tier: 'HEAVY', hp: 4, rangeM: 24000, azDeg: 9, color: '#d2b6ff' },
-  { name: 'DISC', shape: 'disc', tier: 'MEDIUM', hp: 3, rangeM: 28500, azDeg: -18, color: '#b2df8c' },
-];
-specs.forEach((spec) => {
-  spec.x = Math.sin((spec.azDeg * Math.PI) / 180) * spec.rangeM;
-  spec.z = 5.5 - Math.cos((spec.azDeg * Math.PI) / 180) * spec.rangeM;
-});
-const targets = [];
-function targetShape(spec, group) {
-  const color = mat('#785743', 0.48, 0.73);
-  if (spec.shape === 'hex') {
-    const shape = cylinder(group, 1.25, 1.25, 0.45, [0, 1.8, 0], color, 6);
-    shape.rotation.x = Math.PI / 2;
-  } else if (spec.shape === 'ring') {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.12, 0.34, 24, 64), color);
-    ring.position.y = 1.9;
-    ring.castShadow = true;
-    group.add(ring);
-    const center = new THREE.Mesh(new THREE.SphereGeometry(0.38, 32, 24), orange);
-    center.position.y = 1.9;
-    group.add(center);
-  } else if (spec.shape === 'block') {
-    box(group, [2.25, 2.05, 0.8], [0, 1.95, 0], color);
-    box(group, [1.55, 0.22, 0.88], [0, 3.08, 0], edge);
-  } else if (spec.shape === 'wedge') {
-    const wedge = new THREE.Mesh(new THREE.ConeGeometry(1.35, 2.5, 3), color);
-    wedge.rotation.z = Math.PI / 2;
-    wedge.position.y = 2;
-    wedge.castShadow = true;
-    group.add(wedge);
-  } else if (spec.shape === 'tower') {
-    cylinder(group, 0.82, 1.18, 3.2, [0, 2.25, 0], color, 36);
-    box(group, [2.2, 0.22, 1.2], [0, 3.9, 0], edge);
-  } else {
-    const disc = cylinder(group, 1.4, 1.4, 0.36, [0, 1.9, 0], color, 48);
-    disc.rotation.x = Math.PI / 2;
-    cylinder(group, 0.44, 0.44, 0.4, [0, 1.9, 0.25], orange, 48).rotation.x = Math.PI / 2;
-  }
-  cylinder(group, 0.07, 0.07, 1.35, [0, 0.7, 0], dark, 20);
-  cylinder(group, 1.5, 1.5, 0.14, [0, 0.08, 0], dark, 40);
-  // Weathered range hardware: bolted support truss, steel footings and stripes.
-  const enamel = mat('#c09863', 0.13, 0.8);
-  for (const side of [-1, 1]) {
-    const support = box(group, [0.078, 1.75, 0.11], [side * 0.5, 0.91, -0.34], dark);
-    support.rotation.z = side * 0.26;
-    box(group, [0.52, 0.14, 0.85], [side * 0.63, 0.16, 0], color);
-    for (let j = 0; j < 4; j++)
-      box(group, [0.185, 0.08, 0.055], [side * 0.57, 0.52 + j * 0.23, 0.05], j % 2 ? enamel : dark);
-  }
-}
-specs.forEach((spec, id) => {
-  const group = new THREE.Group();
+const targets = specs.map((spec, id) => {
+  const mobile = ['tank', 'carrier'].includes(spec.kind);
+  const group = mobile ? vehicle(spec.kind) : building(spec.kind);
   group.position.set(spec.x, 0, spec.z);
-  group.scale.setScalar(20);
+  group.rotation.y = -spec.az;
   scene.add(group);
-  targetShape(spec, group);
-  targets.push({ ...spec, id, maxHp: spec.hp, group, alive: true, flash: 0 });
+  group.updateMatrixWorld(true);
+  const colors = new Map();
+  group.traverse((o) => {
+    if (o.material?.color) colors.set(o.material, o.material.color.clone());
+  });
+  const bounds = new THREE.Box3().setFromObject(group);
+  return { ...spec, id, group, mobile, bounds, colors, maxHp: spec.hp, alive: true };
 });
+scene.add(sunlight.target);
+let shadowFocus;
+function focusShadows(target) {
+  if (shadowFocus === target) return;
+  shadowFocus = target;
+  const extent = target ? target.radius * 1.55 : 12;
+  const center = sunlight.target.position;
+  if (target) center.copy(targetCenter(target));
+  else center.set(0, 0, 0);
+  sunlight.position
+    .set(19, 5.7, -4)
+    .multiplyScalar(target ? 5 : 1)
+    .add(center);
+  const cam = sunlight.shadow.camera;
+  Object.assign(cam, { left: -extent, right: extent, top: extent, bottom: -extent });
+  cam.updateProjectionMatrix();
+}
 
 const state = {
   profile: 'taper',
@@ -234,7 +186,7 @@ let latest = null;
 const aimPos = new THREE.Vector3(0, 9, 18);
 const aimLook = new THREE.Vector3(0, 1.5, -7);
 function targetCenter(target) {
-  return new THREE.Vector3(target.x, (target.shape === 'tower' ? 2.6 : 1.9) * 20, target.z);
+  return new THREE.Vector3(target.x, target.aim, target.z);
 }
 function selectTarget(id, keepView = false) {
   if (!targets[id]?.alive) return;
@@ -251,6 +203,20 @@ function selectTarget(id, keepView = false) {
   }
   if (!keepView) rig.setMode('aim');
   refreshUI();
+}
+function inspectTarget(target) {
+  if (target.alive) selectTarget(target.id);
+  setWorkshop(false);
+  state.impactHold = state.plotHold = state.followDelay = 0;
+  const label = target.name + ' · ' + target.tier + ' · ' + Math.round((100 * target.hp) / target.maxHp) + '%';
+  const pos = target.bounds.getCenter(new THREE.Vector3());
+  if (target.mobile) pos.y = 1.55;
+  rig.setMode('impact', {
+    pos,
+    vel: new THREE.Vector3(Math.sin(target.az), 0, -Math.cos(target.az)),
+    scale: target.kind === 'tower' ? 0.38 : target.radius * 0.016,
+    inspection: { target, label },
+  });
 }
 function nextTarget() {
   for (let offset = 1; offset <= targets.length; offset++) {
@@ -439,12 +405,12 @@ function fire() {
   pivot.updateWorldMatrix(true, true);
   const origin = pivot.localToWorld(muzzleLocal.clone());
   const v0Real = state.build.muzzleMs * m.velFrac;
-  const launchPitch =
-    (state.manual ? state.pitch : state.build.elevStalled ? state.pitch : state.aim.pitch) + state.build.sagRad;
+  const launchPitch = state.manual || state.build.elevStalled ? state.pitch + state.build.sagRad : state.aim.pitch;
   const launchYaw = state.manual ? state.yaw : state.aim.yaw;
   _dir.copy(B.launchDir(launchYaw, launchPitch));
   const boreDir = _dir.clone();
   const angSigma =
+    grouping(state.manual) *
     Math.sqrt(B.PHYS.SIGMA_ANG ** 2 + state.build.sagRad ** 2) *
     (1 +
       (state.build.recoilRatio < B.PHYS.REC_OVERLOAD ? 2 : 0) +
@@ -455,7 +421,7 @@ function fire() {
     .addScaledVector(_right, B.gauss() * angSigma)
     .addScaledVector(_upv, B.gauss() * angSigma)
     .normalize();
-  const speed = v0Real * (1 + B.gauss() * B.PHYS.SIGMA_V * (1 + state.temp / 200));
+  const speed = v0Real * (1 + B.gauss() * grouping(state.manual) * B.PHYS.SIGMA_V * (1 + state.temp / 200));
   _dir.multiplyScalar(speed);
   const mesh = createShell(mode, state.caliber);
   mesh.scale.setScalar(state.caliber / 2400);
@@ -480,7 +446,7 @@ function fire() {
     apexY: origin.y,
     timeScale: THREE.MathUtils.clamp(
       (state.manual ? tc.distanceTo(origin) / (v0Real * 0.55) : (state.aim?.flightTime ?? 30)) / 7,
-      3,
+      target.mobile ? 0.65 : 3,
       30,
     ),
     startX: origin.x,
@@ -592,16 +558,16 @@ function updateCases(dt) {
 function scatterTarget(target) {
   const center = targetCenter(target);
   for (let i = 0; i < 19; i++) {
-    const size = 1.8 + Math.random() * 5;
+    const size = (target.mobile ? 0.48 : 2.2) * (0.18 + Math.random());
     const mesh = new THREE.Mesh(
       new THREE.BoxGeometry(size, size * 0.16, size * 0.47),
       mat(i % 2 ? 0x332d28 : 0x765843, 0.55, 0.78),
     );
     mesh.castShadow = true;
     mesh.position.set(
-      center.x + (Math.random() - 0.5) * 14,
-      center.y + (Math.random() - 0.5) * 22,
-      center.z + (Math.random() - 0.5) * 6,
+      center.x + (Math.random() - 0.5) * target.radius,
+      center.y * (0.6 + Math.random()),
+      center.z + (Math.random() - 0.5) * target.radius * 0.5,
     );
     scene.add(mesh);
     const body = physics.createRigidBody(
@@ -621,15 +587,16 @@ function scatterTarget(target) {
 function hit(target, damage) {
   if (!target?.alive || damage <= 0) return;
   target.hp = Math.max(0, target.hp - damage);
-  target.flash = 0.45;
+  for (const [m, color] of target.colors)
+    m.color.copy(color).multiplyScalar(0.15 + (0.85 * target.hp) / target.maxHp);
   state.hits++;
   state.score += target.hp === 0 ? 150 : 40;
   if (target.hp === 0) {
     target.alive = false;
-    target.group.visible = false;
+
     scatterTarget(target);
     announce(`${target.name} CLEARED +150`);
-    nextTarget();
+    if (target.id === state.selected) nextTarget();
     if (targets.every((item) => !item.alive)) announce('RANGE CLEARED · RESET TO PLAY AGAIN');
   } else announce(`${target.name} HIT +40`);
 }
@@ -657,13 +624,40 @@ $('inspect').onclick = () => {
   state.impactHold = state.plotHold = state.followDelay = 0;
   rig.setMode('impact', { ...site, inspection: site });
 };
-const _hitPos = new THREE.Vector3();
-function finishShot(shot) {
-  const target = targets[shot.targetId];
+const beforeStep = new THREE.Vector3();
+function resolveSurface(shot, contact) {
+  const { target, point, normal } = contact;
   const speed = Math.hypot(shot.vel.x, shot.vel.y, shot.vel.z);
   const armor = B.PHYS.ARMOR[target.tier];
   const r = B.impactResult(speed, shot.v0Launch, shot.caliber, shot.mode, armor);
-  const hitRadius = B.splashRadius(shot.caliber) * 1.5 + 25;
+  const through = shot.mode === 'focused' && r.pen > armor * 1.5;
+  const outcome = through
+    ? 'THROUGH'
+    : shot.mode === 'burst'
+      ? 'DETONATED'
+      : r.pen >= armor
+        ? 'BREACHED'
+        : 'STOPPED';
+  hit(target, B.kineticDamage(r.energyJ, r.pen, armor) * (r.pen >= armor ? 1 : 0.45));
+  shot.strike = { target, outcome };
+  if (!through) return false;
+  const vel = new THREE.Vector3().copy(shot.vel);
+  const style = impactStyle(shot.caliber, shot.mode, vel, normal);
+  blasts.impact(point, range.height(point.x, point.z), vel, {
+    ...style,
+    surface: true,
+    scale: style.scale * 0.42,
+  });
+  sound.hit(style.scale * 0.55, shot === latest);
+  (shot.passed ??= new Set()).add(target);
+  for (const axis of ['x', 'y', 'z']) shot.vel[axis] *= 0.62;
+  return true;
+}
+function finishShot(shot, contact) {
+  const target = shot.strike?.target ?? targets[shot.targetId];
+  const speed = Math.hypot(shot.vel.x, shot.vel.y, shot.vel.z);
+  const armor = B.PHYS.ARMOR[target.tier];
+  const r = B.impactResult(speed, shot.v0Launch, shot.caliber, shot.mode, armor);
   const tc = targetCenter(target);
   const deviation = Math.hypot(shot.pos.x - tc.x, shot.pos.z - tc.z);
   const report = {
@@ -677,24 +671,28 @@ function finishShot(shot) {
     impactMs: Math.round(speed),
     energyMJ: (r.energyJ / 1e6).toFixed(2),
     vacRangeM: shot.vacRange,
-    hit: target.alive && deviation < hitRadius,
+    hit: !!shot.strike,
+    outcome: shot.strike?.outcome ?? 'GROUND IMPACT',
     windMs: B.windSpeed().toFixed(1),
     windDeg: Math.round(((B.windHeading() * 180) / Math.PI + 360) % 360),
     mode: shot.mode,
   };
-  const direct = target.alive && deviation < hitRadius;
-  if (direct) hit(target, B.kineticDamage(r.energyJ, r.pen, armor));
-  const radius = B.splashRadius(shot.caliber);
-  if (shot.mode === 'burst' || direct) {
-    _hitPos.set(shot.pos.x, shot.pos.y, shot.pos.z);
+  const pos = shot.points.at(-1);
+  if (shot.mode === 'burst') {
     for (const other of targets) {
-      if (!other.alive) continue;
-      const d = targetCenter(other).distanceTo(_hitPos);
-      if (d < radius && (shot.mode === 'burst' || other.id !== target.id))
-        hit(other, B.splashDamage(shot.caliber, d));
+      if (!other.alive || other === contact?.target) continue;
+      const d = other.bounds.distanceToPoint(pos);
+      const damage = (B.splashDamage(shot.caliber, d) * 8) / B.PHYS.ARMOR[other.tier];
+      if (damage > 0) {
+        hit(other, damage);
+        report.hit = true;
+        report.outcome = 'SPLASH';
+      }
     }
   }
-  const pos = shot.points.at(-1);
+  report.target = target.name;
+  report.tier = target.tier;
+  report.integrity = Math.round((100 * target.hp) / target.maxHp);
   const vel = new THREE.Vector3().copy(shot.vel);
   const { x, z } = pos;
   const ground = range.height(x, z);
@@ -704,7 +702,8 @@ function finishShot(shot) {
     range.height(x, z - 1) - range.height(x, z + 1, z),
   ).normalize();
   const style = impactStyle(shot.caliber, shot.mode, vel, normal);
-  const earth = pos.y <= ground + 0.05;
+  const earth = !contact && pos.y <= ground + 0.05;
+  style.surface = !!contact;
   if (earth) {
     craters.show(pos, vel, style);
     const label = '#' + craters.count + ' · ' + shot.caliber + ' mm · ' + fmtRange(report.rangeM);
@@ -739,7 +738,7 @@ function reset() {
   targets.forEach((target) => {
     target.hp = target.maxHp;
     target.alive = true;
-    target.flash = 0;
+    for (const [m, color] of target.colors) m.color.copy(color);
     target.group.visible = true;
   });
   while (state.shots.length) removeShot(state.shots.length - 1);
@@ -846,6 +845,8 @@ function refreshReport() {
   }
   el.style.display = 'grid';
   const rows = [
+    ['TARGET', r.target + ' · ' + r.tier],
+    ['INTEGRITY', r.integrity + '%'],
     ['MODE', r.mode.toUpperCase()],
     ['MUZZLE / LAUNCH', `${r.muzzleMs} / ${r.launchMs} m/s`],
     ['MAX ALTITUDE', fmtRange(r.apexM)],
@@ -860,7 +861,7 @@ function refreshReport() {
     ['WIND', `${r.windMs} m/s @ ${r.windDeg}°`],
   ];
   el.innerHTML =
-    `<div class="report-title">${r.hit ? 'TARGET HIT' : 'SHOT LANDED'}</div>` +
+    `<div class="report-title">${r.outcome}</div>` +
     rows.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
 }
 let windHudKey = '';
@@ -974,12 +975,12 @@ function refreshStatus() {
       '   ·   T+' +
       (latest.age < 0.01 ? (latest.age * 1000).toFixed(1) + ' ms' : latest.age.toFixed(1) + ' s');
   } else if (rig.inspection) {
-    $('view').textContent = 'CRATER ' + rig.inspection.label;
+    $('view').textContent = (rig.inspection.target ? '' : 'CRATER ') + rig.inspection.label;
   } else if (cinematic && state.report) {
     const r = state.report;
     $('view').textContent =
       rig.mode === 'impact'
-        ? (r.hit ? 'TARGET HIT' : 'GROUND IMPACT') + '   /   ' + r.impactMs + ' m/s'
+        ? r.outcome + '   /   ' + r.impactMs + ' m/s'
         : 'FLIGHT PATH   /   ' + fmtRange(r.rangeM) + '   ·   ' + r.flightS + ' s';
   } else $('view').textContent = '';
   document.querySelector('#heat-count').textContent = `${Math.round(state.temp)}%`;
@@ -1085,11 +1086,17 @@ function refreshUI() {
   targetList.innerHTML = targets
     .map(
       (target) =>
-        `<button class="target-item ${target.id === state.selected ? 'selected' : ''} ${target.alive ? '' : 'cleared'}" data-id="${target.id}" ${target.alive ? '' : 'disabled'}><span class="target-swatch" style="--swatch:${target.color}"></span><span class="target-name">${target.name}<small>${target.tier} · ${(target.rangeM / 1000).toFixed(1)} km · ${fmtHp(target.hp)}/${target.maxHp} integrity</small></span><span class="target-arrow">${target.alive ? '↗' : '✓'}</span></button>`,
+        `<div class="target-row"><button class="target-item ${target.id === state.selected ? 'selected' : ''} ${target.alive ? '' : 'cleared'}" data-id="${target.id}" ${target.alive ? '' : 'disabled'}><span class="target-swatch" style="--swatch:${target.color}"></span><span class="target-name">${target.name}<small>${target.tier} · ${(target.rangeM / 1000).toFixed(1)} km · ${fmtHp(target.hp)}/${target.maxHp} integrity</small></span><span class="target-arrow">${target.alive ? '↗' : '✓'}</span></button><button class="inspect-target" data-inspect="${target.id}">Inspect</button></div>`,
     )
     .join('');
 }
 targetList.addEventListener('click', (event) => {
+  const inspect = event.target.closest('[data-inspect]');
+  if (inspect) {
+    $('targets').close();
+    inspectTarget(targets[+inspect.dataset.inspect]);
+    return;
+  }
   const button = event.target.closest('[data-id]');
   if (button) selectTarget(Number(button.dataset.id));
 });
@@ -1299,6 +1306,7 @@ window.addEventListener('keydown', (event) => {
   const action = {
     Space: pressFire,
     Tab: nextTarget,
+    KeyV: () => inspectTarget(targets[state.selected]),
     KeyR: reload,
     KeyF: toggleFullscreen,
     KeyM: toggleMap,
@@ -1409,12 +1417,21 @@ function update(dt) {
     shot.screenAge += dt;
     // Stretch the first few milliseconds without altering launch speed or drag.
     // The exit cut spans a similar number of projectile lengths for each bore.
-    const trackingRate = THREE.MathUtils.lerp(0.42, shot.timeScale, approach);
+    const nearTarget = targets[shot.targetId].bounds.distanceToPoint(shot.pos);
+    const clearance = shot.vel.y < 0 ? Math.max(0, shot.pos.y - range.height(shot.pos.x, shot.pos.z)) : Infinity;
+    const approachDistance = Math.min(nearTarget, clearance * 12);
+    const trackingRate = THREE.MathUtils.lerp(
+      0.15,
+      THREE.MathUtils.lerp(0.42, shot.timeScale, approach),
+      THREE.MathUtils.smoothstep(approachDistance, 12, 135),
+    );
     const ramp = shot.slowExit ? THREE.MathUtils.smoothstep(shot.screenAge, 1.48, 2.26) : 1;
     const exitRate = (shot.caliber * 0.005) / shot.v0Launch;
     const simDt = dt * THREE.MathUtils.lerp(exitRate, trackingRate, ramp ** 3);
     shot.age += simDt;
     shot.remain += simDt;
+    let contact = null,
+      landed = false;
     while (shot.remain > 0) {
       // Resolve the lip and floor of older hits even at accelerated playback.
       const p = shot.pos;
@@ -1424,12 +1441,27 @@ function update(dt) {
         shot.remain,
         near ? 0.18 / Math.max(1, Math.hypot(shot.vel.x, shot.vel.y, shot.vel.z)) : Infinity,
       );
+      beforeStep.copy(p);
       B.stepFlight(shot, h);
       shot.remain -= h;
-      if (near && p.y <= range.height(p.x, p.z)) {
-        shot.age -= shot.remain;
-        shot.remain = 0;
+      contact = firstContact(targets, beforeStep, p, shot.passed);
+      const floor = groundCrossing(beforeStep, contact?.point ?? p, range.height);
+      if (!floor && !contact) continue;
+      if (floor) {
+        contact = null;
+        landed = true;
       }
+      const point = floor ?? contact.point;
+      const unused = h * (1 - beforeStep.distanceTo(point) / Math.max(1e-9, beforeStep.distanceTo(p)));
+      Object.assign(p, { x: point.x, y: point.y, z: point.z });
+      shot.remain += Math.max(0, unused);
+      if (contact && resolveSurface(shot, contact)) {
+        shot.points.push(point.clone());
+        contact = null;
+        continue;
+      }
+      shot.age -= shot.remain;
+      shot.remain = 0;
     }
     if (shot.pos.y > shot.apexY) shot.apexY = shot.pos.y;
     shot.trailAcc += simDt;
@@ -1444,24 +1476,14 @@ function update(dt) {
       shot.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), _dir);
       shot.mesh.rotateZ(shot.age * 1.15 + (shot.slowExit ? Math.min(shot.screenAge, 1.8) * 1.65 : 0));
     }
-    const target = targets[shot.targetId];
-    const distance = targetCenter(target).distanceTo(shot.mesh.position);
-    const ground = range.height(shot.pos.x, shot.pos.z);
-    const landed = shot.pos.y <= ground;
-    // The forgiving scoring radius extends well beyond the visible plates.
-    // Delay contact until the shell reaches the front of the target.
-    const depth = target.shape === 'tower' ? 20 : target.shape === 'block' ? 8 : 5;
-    const contact =
-      target.alive && shot.pos.z <= target.z + depth && distance < B.splashRadius(shot.caliber) * 1.5 + 25;
     if (contact || landed || shot.age > 220) {
-      if (landed) shot.pos.y = ground;
       const last = shot.points.at(-1);
       const impact = new THREE.Vector3(shot.pos.x, shot.pos.y, shot.pos.z);
       if (last.distanceToSquared(impact) < 0.001) last.copy(impact);
       else shot.points.push(impact);
       if (shot === latest) trace.update(shot.points);
       removeShot(i);
-      finishShot(shot);
+      finishShot(shot, contact);
     }
   }
   if (state.manual) {
@@ -1543,8 +1565,9 @@ function render() {
   $('map-labels').hidden = !map;
   wrap.classList.toggle('mapping', map);
   targets.forEach((t) => {
-    t.group.visible = t.alive && rig.mode !== 'aim' && !map;
+    t.group.visible = !map && t.bounds.distanceToPoint(camera.position) < 4500;
   });
+  focusShadows(targets.find((t) => t.bounds.distanceToPoint(camera.position) < 160));
   if (map) {
     camera.updateMatrixWorld();
     for (const t of targets) {
@@ -1552,6 +1575,7 @@ function render() {
       t.mapRing.visible = t.alive;
       t.mapLabel.hidden = !t.alive || p.z > 1;
       t.mapLabel.classList.toggle('selected', t.id === state.selected);
+      t.mapLabel.style.translate = t.mobile ? (t.x > 0 ? '0 -50%' : '-100% -50%') : '-50% -50%';
       t.mapLabel.style.left = 50 + 50 * p.x + '%';
       t.mapLabel.style.top = 50 - 50 * p.y + '%';
     }

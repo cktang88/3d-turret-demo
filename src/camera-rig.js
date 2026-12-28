@@ -141,8 +141,8 @@ export function createCameraRig(camera) {
       offset
         .copy(heading)
         .negate()
-        .applyAxisAngle(up, 0.87 + 0.17 * pullback);
-      offset.y = rig.inspection ? 0.95 : 0.41 + 0.04 * pullback;
+        .applyAxisAngle(up, rig.inspection?.target ? 0.53 : 0.87 + 0.17 * pullback);
+      offset.y = rig.inspection?.target ? 0.29 : rig.inspection ? 0.75 : 0.41 + 0.04 * pullback;
       turn(offset.normalize()).multiplyScalar(distance);
       offset.y = Math.max(4 - anchor.y, offset.y);
       look.copy(anchor);

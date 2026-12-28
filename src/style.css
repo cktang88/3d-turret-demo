@@ -1156,3 +1156,19 @@ select {
   font: 16px Barlow;
   text-transform: uppercase;
 }
+.target-row {
+  display: flex;
+  align-items: stretch;
+  gap: 5px;
+  margin: 6px 0;
+}
+.target-row .target-item {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.inspect-target {
+  font: 12px var(--mono);
+  text-transform: uppercase;
+  padding: 0 10px;
+}
