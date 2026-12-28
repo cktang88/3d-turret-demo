@@ -125,7 +125,7 @@ export function createCameraRig(camera) {
       const exit = ctx.exitAge == null ? 0 : 1 - smoothstep(ctx.exitAge, .21, 1.85);
       const angle = 1.01 + .84 * exit - 0.72 * smoothstep(age, 0.35, 4.5) + 0.28 * approach;
       offset.copy(heading).negate().applyAxisAngle(up, angle);
-      offset.y = .22 * exit + 0.085 + 0.41 * descent + 0.57 * approach;
+      offset.y = -.115 * exit + 0.085 + 0.41 * descent + 0.57 * approach;
       const distance = (16.5 + 5 * exit + 4 * smoothstep(age, 0.1, 2) + 7 * approach) * portrait * (ctx.scale ?? 1);
       turn(offset.normalize()).multiplyScalar(distance * Math.max(0.58, orbit.zoom));
       offset.y = Math.max(0.05 - anchor.y, offset.y);

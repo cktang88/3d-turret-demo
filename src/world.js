@@ -176,9 +176,10 @@ export async function world(renderer, scene, camera) {
     draw(mode, impact, shot, paused, footprint) {
       land.userData.footprint.value = footprint;
       const flight = mode === 'follow' ? shot : null;
-      shutter.update(lite || paused ? null : flight?.vel, flight);
+      const atMuzzle = flight?.slowExit && flight.screenAge < 1.8;
+      shutter.update(lite || paused || atMuzzle ? null : flight?.vel, flight);
       const map = mode === 'map';
-      const close = mode === 'aim' && camera.position.length() < 50;
+      const close = (mode === 'aim' || atMuzzle) && camera.position.length() < 50;
       land.visible = !map;
       detail.visible = close || mode === 'impact';
       if (mode === 'impact' && impact) {

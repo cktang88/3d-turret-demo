@@ -1028,7 +1028,7 @@ function modifyBuild(geometry=true){
   state.trigger=state.queued=state.manual=state.fallback=false;
   state.warned=state.aimKey=state.outKey='';
   state.aim=null;
-  if(geometry) rebuildBarrel();
+  if(geometry) { rebuildBarrel();resize(); }
   rebuildStats();
   refreshAim(0);
   refreshUI();
@@ -1229,15 +1229,17 @@ function update(dt) {
     refreshStatus();
     return;
   }
-  range.fx.update(dt, B.PHYS.WIND);
-  blasts.update(dt, B.PHYS.WIND);
+  const muzzleTime = latest?.slowExit && latest.screenAge < 1.48 && state.shots.includes(latest);
+  const fxDt = muzzleTime ? dt * .13 : dt;
+  range.fx.update(fxDt, B.PHYS.WIND);
+  blasts.update(fxDt, B.PHYS.WIND);
   if (stepService(state, dt)) {
     state.rounds = state.magazine;
     rebuildStats();
     announce('MAGAZINE READY');
   }
   state.toastTime = Math.max(0, state.toastTime - dt);
-  barrel.position.z = slide.step(dt);
+  barrel.position.z = slide.step(fxDt);
   if (!state.manual) refreshAim(dt);
   const target = targets[state.selected];
   if(state.trigger && !state.queued && state.cycle===0 && !state.reload && state.rounds && state.temp<B.PHYS.HEAT_LOCK) requestFire();
