@@ -1,3 +1,5 @@
+import { crumbleWall } from './wall-failure.js';
+import { buckleRoof } from './roof-failure.js';
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -102,24 +104,6 @@ function fracture(group, sections, section, center, seed) {
   }
 }
 
-// Break the pre-segmented masonry courses apart as the bay hits the ground.
-function breakCourses(section, seed) {
-  for (const mesh of section.meshes) {
-    if (!mesh.material.userData.masonry) continue;
-    const geo = mesh.geometry,
-      p = geo.attributes.position;
-    for (let j = 0; j < p.count; j++) {
-      const course = Math.round((p.getY(j) - 1.01) / 1.46);
-      const tilt = noise(seed * 11 + course * 3) - 0.5;
-      const shift = noise(seed + course * 7) - 0.5;
-      p.setXYZ(j, p.getX(j) + tilt * 0.93, p.getY(j) + shift * 0.78, p.getZ(j) + tilt * 1.58);
-    }
-    p.needsUpdate = true;
-    geo.computeVertexNormals();
-    geo.computeBoundingBox();
-    geo.computeBoundingSphere();
-  }
-}
 // The bounds include ladders and gutters. Use the actual low point of the
 // rotated geometry so a thin sheet cannot stop in mid-air on an empty corner.
 function groundHeight(section, center, rotation) {
@@ -145,6 +129,7 @@ function pose(section, part, t) {
     offset.lerp(arc, 1 - release);
   }
   for (const mesh of section.meshes) {
+    if (part.walls.has(mesh)) continue;
     mesh.quaternion.copy(angle);
     mesh.position.copy(offset);
   }
@@ -219,9 +204,15 @@ export function damageBuilding(target, localPoint, severity, destroyed) {
     // Keep the buttresses beyond the failed span. Further impacts can still
     // damage surviving sections even after the target is cleared.
     if (bunker && horizontal > 5.05 && distance > 1.6) continue;
-    if (tower && section.level < breakLevel && (roof || distance > 1.35)) continue;
+    if (
+      tower &&
+      section.level < breakLevel &&
+      !(fatal && roof && section.level === breakLevel - 1) &&
+      (fatal || roof || distance > 1.35)
+    )
+      continue;
     if (tower && !fatal && !state.cleared && section.level < 5 && distance > 1.4) continue;
-    if (fatal && tower && section.level === breakLevel && !roof && center.x * awayX < -2.5 && size.y < 7) continue;
+
     if (fatal && depot) {
       const back = center.z * awayZ > 6;
       const wing = center.x * awayX > 11 && center.z * awayZ > 0;
@@ -331,7 +322,14 @@ export function damageBuilding(target, localPoint, severity, destroyed) {
         ? 0.36 + Math.sqrt(Math.max(0, start.y - end.y) * 0.122)
         : 0.37;
     const height = Math.min(1.84, width * 0.39);
+    const walls = new Map();
+    if (drop && !deck)
+      for (const piece of section.meshes) {
+        if (piece.geometry.attributes.block) walls.set(piece, crumbleWall(piece, tower, 3.2 * breakLevel, noise));
+      }
     state.active.set(section, {
+      walls,
+      buckle: drop && roof && !tower ? buckleRoof(section, target.kind, center, i) : null,
       hinge: deck ? hinge : null,
       start,
       end,
@@ -344,7 +342,6 @@ export function damageBuilding(target, localPoint, severity, destroyed) {
       height,
       width,
       index: i,
-      masonry: depot && !roof,
     });
   }
   if (destroyed) state.cleared = true;
@@ -360,11 +357,16 @@ export function updateBuilding(target, dt) {
     if (part.age <= 0) continue;
     const t = clamp(part.age / part.time, 0, 1);
     const progress = part.drop ? t * t : t * (2 - t);
+    if (part.drop && !part.sheared && t >= 0.12) {
+      part.sheared = true;
+      if (part.width > 2) (dust ??= []).push(part.start.clone().lerp(part.end, 0.12));
+    }
+    part.buckle?.(t);
+    for (const animate of part.walls.values()) animate(t);
     pose(section, part, progress);
     if (t < 1) continue;
     if (part.drop) {
       if (!part.heap) {
-        if (part.masonry) breakCourses(section, part.index);
         const foot = part.end.clone();
         foot.y = 0;
         part.heap = mound(group, foot, part.width, part.height, part.index);

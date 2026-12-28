@@ -59,6 +59,7 @@ function clipMesh(mesh, entry, axis, length, radius, through, seed, dent) {
     return;
   const { position, normal, uv, color } = source.attributes;
   const data = { position: [], normal: [], uv: [], color: [] };
+  if (source.attributes.block) data.block = [];
   const read = (j) => {
     const i = source.index ? source.index.getX(j) : j;
     return [
@@ -73,9 +74,11 @@ function clipMesh(mesh, entry, axis, length, radius, through, seed, dent) {
       color?.getX(i) ?? 1,
       color?.getY(i) ?? 1,
       color?.getZ(i) ?? 1,
+      source.attributes.block?.getX(i) ?? 0,
     ];
   };
   function vertex(p, tone) {
+    data.block?.push(Math.round(p[11]));
     data.position.push(...p.slice(0, 3));
     data.normal.push(...p.slice(3, 6));
     data.uv.push(p[6], p[7]);
@@ -159,7 +162,7 @@ function clipMesh(mesh, entry, axis, length, radius, through, seed, dent) {
   if (!changed) return;
   const result = new T.BufferGeometry();
   for (const [name, values] of Object.entries(data))
-    result.setAttribute(name, new T.Float32BufferAttribute(values, name === 'uv' ? 2 : 3));
+    result.setAttribute(name, new T.Float32BufferAttribute(values, name === 'block' ? 1 : name === 'uv' ? 2 : 3));
   result.computeBoundingBox();
   result.computeBoundingSphere();
   mesh.geometry = result;

@@ -1464,8 +1464,13 @@ function update(dt) {
     }
     const dust = updateBuilding(target, dt);
     if (dust) {
-      for (const p of dust.slice(0, 3))
-        blasts.collapse(target.group.localToWorld(p.clone()), target.kind === 'tower' ? 1.35 : 0.9);
+      for (const p of dust)
+        blasts.collapse(
+          target.group.localToWorld(p.clone()),
+          target.kind === 'tower' ? 1.14 : 0.96,
+          target.kind,
+          p.y > 0,
+        );
     }
   }
   if (stepService(state, dt)) {

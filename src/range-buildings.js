@@ -93,10 +93,38 @@ export function building(kind) {
     if (!batches.has(m)) batches.set(m, []);
     batches.get(m).push(geo.index ? geo.toNonIndexed() : geo);
   }
+  let blockId = 0;
   function box(m, x, y, z, w, h, d, rz = 0, ry = 0) {
     const nx = rz || ry || y <= ground ? 1 : Math.ceil(w / (span * 1.12));
     const nz = ry || y <= ground ? 1 : Math.ceil(d / (span * 1.12));
-    const ny = m.userData.masonry ? 5 : kind === 'tower' && h > 6 ? 5 : 1;
+    const shaft = kind === 'tower' && m === slab && h > 12;
+    const ny = shaft || (kind === 'tower' && h > 6) ? 5 : 1;
+    if (m.userData.masonry || shaft) {
+      // Closed volumes share the original bay boundaries. Stagger the joints
+      // so neighbouring courses separate along different lines.
+      const side = d > w;
+      const rows = shaft ? 25 : 16;
+      const width = side ? d / nz : w / nx;
+      for (let bay = 0; bay < (side ? nz : nx); bay++) {
+        for (let row = 0; row < rows; row++) {
+          const cols = (shaft ? 7 : 5) + (row % 2);
+          const boundary = (i) => (i === 0 || i === cols ? i : i + 0.22 * Math.sin(i * 89 + row * 39 + bay));
+          for (let col = 0; col < cols; col++) {
+            const a = boundary(col) / cols,
+              b = boundary(col + 1) / cols;
+            const offset = (bay + (a + b) / 2) * width - (side ? d : w) / 2;
+            const length = width * (b - a) + 0.00002;
+            const geo = new T.BoxGeometry(side ? w : length, h / rows, side ? length : d);
+            geo.setAttribute(
+              'block',
+              new T.BufferAttribute(new Float32Array(geo.attributes.position.count).fill(++blockId), 1),
+            );
+            put(m, geo, x + (side ? 0 : offset), y + h * ((row + 0.5) / rows - 0.5), z + (side ? offset : 0));
+          }
+        }
+      }
+      return;
+    }
     for (let i = 0; i < nx; i++)
       for (let j = 0; j < nz; j++)
         for (let k = 0; k < ny; k++)
