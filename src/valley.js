@@ -186,7 +186,8 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
       diffuseColor.rgb*=vec3(.86,.68,.54);
       diffuseColor.rgb*=.6+.4*smoothstep(.06,.8,slope);
       // Dark exposed soil retains the gravel texture beneath the disturbed rim.
-      diffuseColor.rgb*=mix(vec3(1.),vec3(.24,.17,.14),soilDamage);
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.115,.092,.079),clamp(soilDamage,0.,1.));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.43,.265,.15)*(.54+2.*closeGround.g),max(0.,-soilDamage)*.74);
       // Match the contact shadow to the chamfered foundation of each mount.
       vec2 padXZ=abs(coord.xz-vec2(0.,5.5));
       float margin=max(max(padXZ.x,padXZ.y)-footprint,(padXZ.x+padXZ.y-1.48*footprint)*.707);

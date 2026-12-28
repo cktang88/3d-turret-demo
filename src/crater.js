@@ -33,9 +33,14 @@ function stamp(point, velocity, { radius, depth, stretch }) {
       const bowl = 1 - smooth(r, 0.05, 0.97);
       const rim = smooth(r, 0.71, 1) * (1 - smooth(r, 1, 1.38));
       // Repeated impacts compact the floor. A later cut erodes an existing rim.
-      const cut = depth * (bowl * (1 + 0.08 * rough) - rim * (0.34 + 0.13 * rough + 0.07 * v));
+      const cut =
+        Math.max(depth, radius * 0.145) * (bowl * (1 + 0.08 * rough) - rim * (0.34 + 0.13 * rough + 0.07 * v));
       p.delta -= cut / (1 + Math.abs(p.delta) / Math.max(0.35, depth * 2));
-      p.scar = Math.max(p.scar, (0.38 + 0.59 * bowl + 0.08 * rough) * (1 - smooth(r, 1, 1.45)));
+      // Positive values expose dark subsoil. A negative band catches light
+      // on loose spoil, unless a later strike cuts through that ridge.
+      const floor = (0.72 + 0.26 * bowl + 0.06 * rough) * (1 - smooth(r, 0.67, 0.94));
+      const spoil = rim * (0.81 + 0.18 * rough);
+      if (floor > 0 || spoil > 0) p.scar = p.delta > 0 ? -spoil : Math.max(p.scar, floor);
     },
   };
 }
