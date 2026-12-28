@@ -114,7 +114,11 @@ function drop(root, node, center, severity) {
   const hatch = node.name === 'hatch';
   if (track) buckle(node, side);
   const z = track ? 1.22 : wheel ? rand(0.8, 2.6) + severity * rand(0.3, 2.8) : rand(1.1, 2.1) + severity * 1.6;
-  const offset = new T.Vector3(track ? 0.45 : rand(-1.2, 1.2), -center.y, side * z);
+  const offset = new T.Vector3(
+    track ? 0.45 : wheel ? Math.sign(center.x || 1) * rand(0.65, 2.35) : rand(-1.2, 1.2),
+    -center.y,
+    side * z,
+  );
   // Vary the wheel axis, including a few left upright or turned over.
 
   const angles = track
@@ -141,7 +145,13 @@ function burn(mesh, inverse, hit, severity, destroyed) {
     const near = 1 - T.MathUtils.smoothstep(point.distanceTo(hit), 0, radius);
     const char = destroyed ? 0.56 + 0.19 * Math.sin(point.x * 2 + point.y * 4) : 1;
     const dark = (1 - near * 0.75) * char;
-    color.setXYZ(i, color.getX(i) * dark, color.getY(i) * dark, color.getZ(i) * dark);
+    const oxide = destroyed ? 0.5 + 0.5 * Math.sin(3.9 * point.x + 5.3 * point.z + point.y * 9) : 0;
+    color.setXYZ(
+      i,
+      color.getX(i) * dark * (1 + oxide * 0.53),
+      color.getY(i) * dark * (1 - oxide * 0.36),
+      color.getZ(i) * dark * (1 - oxide * 0.55),
+    );
   }
   color.needsUpdate = true;
 }

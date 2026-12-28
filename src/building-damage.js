@@ -102,6 +102,24 @@ function fracture(group, sections, section, center, seed) {
   }
 }
 
+// Break the pre-segmented masonry courses apart as the bay hits the ground.
+function breakCourses(section, seed) {
+  for (const mesh of section.meshes) {
+    if (!mesh.material.userData.masonry) continue;
+    const geo = mesh.geometry,
+      p = geo.attributes.position;
+    for (let j = 0; j < p.count; j++) {
+      const course = Math.round((p.getY(j) - 1.01) / 1.46);
+      const tilt = noise(seed * 11 + course * 3) - 0.5;
+      const shift = noise(seed + course * 7) - 0.5;
+      p.setXYZ(j, p.getX(j) + tilt * 0.93, p.getY(j) + shift * 0.78, p.getZ(j) + tilt * 1.58);
+    }
+    p.needsUpdate = true;
+    geo.computeVertexNormals();
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+  }
+}
 function pose(section, part, t) {
   const angle = part.rotation.clone().slerp(part.endRotation, t);
   const offset = part.start.clone().lerp(part.end, t).sub(part.center.clone().applyQuaternion(angle));
@@ -251,6 +269,7 @@ export function damageBuilding(target, localPoint, severity, destroyed) {
       height,
       width,
       index: i,
+      masonry: depot && !roof,
     });
   }
 }
@@ -269,6 +288,7 @@ export function updateBuilding(target, dt) {
     if (t < 1) continue;
     if (part.drop) {
       if (!part.heap) {
+        if (part.masonry) breakCourses(section, part.index);
         const foot = part.end.clone();
         foot.y = 0;
         part.heap = mound(group, foot, part.width, part.height, part.index);

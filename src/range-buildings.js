@@ -96,7 +96,7 @@ export function building(kind) {
   function box(m, x, y, z, w, h, d, rz = 0, ry = 0) {
     const nx = rz || ry || y <= ground ? 1 : Math.ceil(w / (span * 1.12));
     const nz = ry || y <= ground ? 1 : Math.ceil(d / (span * 1.12));
-    const ny = kind === 'tower' && h > 6 ? 5 : 1;
+    const ny = m.userData.masonry ? 5 : kind === 'tower' && h > 6 ? 5 : 1;
     for (let i = 0; i < nx; i++)
       for (let j = 0; j < nz; j++)
         for (let k = 0; k < ny; k++)
@@ -261,6 +261,7 @@ export function building(kind) {
     vent(0, 5, -0.76, 2, 0.37);
   } else if (kind === 'depot') {
     const brick = masonry();
+    brick.userData.masonry = true;
     box(weather, 0, 0.52, 0, 30, 1.04, 19);
     for (const side of both) {
       box(brick, side * 14.76, 4.66, 0, 0.48, 7.3, 19);
