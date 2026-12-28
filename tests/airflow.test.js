@@ -51,3 +51,37 @@ test('pausing holds the air pattern while cancelling shutter motion', () => {
   assert.equal(shutter.pass.enabled, false);
   shutter.pass.dispose();
 });
+
+test('wake moves during the slow exit, stays continuous during time ramps and holds on pause', () => {
+  const air = airflow(new PerspectiveCamera());
+  const shot = round(1.8);
+  const phase = () => air.uniforms.get('flow').value.w;
+  shot.screenAge = 0.22;
+  air.update(shot);
+  const initial = phase();
+  shot.screenAge += 0.1;
+  air.update(shot);
+  const after = phase();
+  assert.ok(after > initial);
+  shot.age += 3;
+  shot.vel.z *= 0.6;
+  air.update(shot);
+  assert.equal(phase(), after);
+});
+
+test('the optical mask follows actual shot size and camera distance in logarithmic depth', () => {
+  const camera = new PerspectiveCamera(47, 1.5, 0.005, 400000);
+  const air = airflow(camera);
+  const shot = round(1.4);
+  for (const diameter of [0.0125, 0.06, 0.6]) {
+    const distance = diameter * 17;
+    shot.mesh.position.z = -distance;
+    shot.mesh.scale.setScalar(diameter / 2.4);
+    shot.mesh.scale.z *= 1.6;
+    air.update(shot);
+    const z = air.uniforms.get('shellDepth').value;
+    const boundary = Math.pow(camera.far + 1, z) - 1;
+    assert.ok(boundary > distance + 2 * diameter);
+    assert.ok(boundary < distance + 2.1 * diameter);
+  }
+});

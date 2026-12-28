@@ -16,10 +16,10 @@ export function flightShutter(camera) {
     void mainImage(const in vec4 color, const in vec2 uv, out vec4 outputColor){
       outputColor=color;
       float z=texture2D(depthBuffer,uv).x;
-      if(z<.15) return;
+      if(z<=shellDepth) return;
       vec3 warp=airSample(uv);
-      vec2 sampleUV=uv+warp.xy;
-      if(texture2D(depthBuffer,sampleUV).x<.15) sampleUV=uv;
+      vec2 sampleUV=clamp(uv+warp.xy,vec2(0.),vec2(1.));
+      if(texture2D(depthBuffer,sampleUV).x<=shellDepth) sampleUV=uv;
       vec3 sceneColor=texture2D(inputBuffer,sampleUV).rgb;
       if(z>.995 || dot(travel,travel)==0.){
         outputColor.rgb=sceneColor*(1.+warp.z);
@@ -33,7 +33,7 @@ export function flightShutter(camera) {
       for(int i=-3;i<=3;i++){
         if(i==0)continue;
         vec2 tap=sampleUV+drift*(float(i)/3.);
-        float accepted=step(.15,texture2D(depthBuffer,tap).x);
+        float accepted=step(shellDepth,texture2D(depthBuffer,tap).x);
         sum+=texture2D(inputBuffer,tap).rgb*accepted;
         weight+=accepted;
       }
