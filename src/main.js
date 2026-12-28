@@ -374,7 +374,7 @@ function refreshAim() {
     state.aim = null;
     return;
   }
-  const key = `${state.selected}|${state.caliber}|${state.barrel}|${state.mode}|${state.charge}|${state.profile}`;
+  const key = `${state.selected}|${state.caliber}|${state.barrel}|${state.ammo}|${state.charge}|${state.profile}`;
   if (key === state.aimKey) return;
   state.aimKey = key;
   const tc = targetCenter(target);
@@ -783,7 +783,16 @@ function finishShot(shot, contact) {
     if (!shot.cutToTarget && rig.mode !== 'map' && workshop.hidden) {
       if (contact)
         rig.setMode('impact', { pos: targetCenter(target), vel, scale: impactFraming(target), target: true });
-      else rig.setMode('impact', { pos, vel, scale: shot.air ? Math.max(0.32, style.zoom * 0.63) : style.zoom });
+      else if (shot.air) {
+        const midpoint = pos.clone();
+        midpoint.y = (pos.y + ground) * 0.5;
+        rig.setMode('impact', {
+          pos: midpoint,
+          vel,
+          target: true,
+          scale: Math.max(0.27, (pos.y - ground) * 0.023, style.zoom * 0.36),
+        });
+      } else rig.setMode('impact', { pos, vel, scale: style.zoom });
     }
   }
   refreshUI();

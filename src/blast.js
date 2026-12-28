@@ -312,10 +312,10 @@ export function createBlast(scene) {
         groundY,
         surface: true,
         age: rand(-0.05, 0),
-        v: spray(rand(3, 17)),
+        v: style.dart ? spray(rand(6, 19)).addScaledVector(axis, rand(6, 15)) : spray(rand(3, 17)),
         size: rand(0.015, 0.104) * scale * (hot ? 0.45 : 1.32),
         tint: metal ? alloy : brick ? brickChip : stoneChip,
-        hot: hot ? rand(0.075, 0.33) : 0,
+        hot: hot ? (style.dart ? rand(0.16, 0.45) : rand(0.075, 0.33)) : 0,
       });
     }
   }

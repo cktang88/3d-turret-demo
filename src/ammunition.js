@@ -13,6 +13,7 @@ export function surfaceStyle(style, target, normal, ammo, exit = false) {
     exit,
     material: target.mobile || target.kind === 'hangar' ? 'metal' : target.kind === 'depot' ? 'brick' : 'concrete',
     explosive: rounds[ammo].mode === 'burst',
+    dart: ammo === 'sabot',
     through: exit || ammo === 'sabot',
   };
 }

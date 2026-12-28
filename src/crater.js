@@ -123,10 +123,14 @@ function scatter(hit, height, land) {
       const x = hit.x + u * hit.c + v * hit.s,
         z = hit.z - u * hit.s + v * hit.c;
       const size = (hit.radius * (0.009 + (0.022 + 0.055 * ridge) * random() ** 3)) / Math.max(1, r);
-      pieces.push({ x, z, size, rot: random() * 6.28, h: 0.42 + 0.56 * random(), tone: 0.44 + 0.74 * random() });
+      pieces.push({ x, z, size, rot: random() * 6.28, h: 0.42 + 0.56 * random(), tone: 0.36 + 0.6 * random() });
     }
   }
-  const stones = new T.InstancedMesh(rock, new T.MeshStandardMaterial({ roughness: 1 }), pieces.length);
+  const stones = new T.InstancedMesh(
+    rock,
+    new T.MeshStandardMaterial({ color: 0xb08b68, roughness: 1 }),
+    pieces.length,
+  );
   stones.receiveShadow = true;
   const disk = new T.CircleGeometry(1, 7).rotateX(-Math.PI / 2);
   const shadow = new T.InstancedMesh(
@@ -144,7 +148,7 @@ function scatter(hit, height, land) {
     for (let i = 0; i < pieces.length; i++) {
       const { x, z, size, rot, h, tone } = pieces[i];
       const y = height(x, z);
-      obj.position.set(x, y + size * h * 0.15, z);
+      obj.position.set(x, y - size * h * 0.14, z);
       obj.rotation.set(h, rot, rot * 0.3);
       obj.scale.set(size * 1.28, size * h, size * 0.84);
       obj.updateMatrix();

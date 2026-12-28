@@ -26,3 +26,22 @@ test('shot speed, bore and mode change the plume without unbounded effects', () 
     assert.ok(effect.scale > 0 && effect.scale < 3 && effect.radius <= 14);
   }
 });
+
+test('comparison grid keeps each successive bore visually distinct', () => {
+  for (const [angle, speed] of [
+    [12, 320],
+    [72, 320],
+    [72, 660],
+  ]) {
+    const radians = (angle * Math.PI) / 180;
+    const velocity = { x: speed * Math.cos(radians), y: -speed * Math.sin(radians), z: 0 };
+    for (const mode of ['focused', 'burst']) {
+      let previous = { scale: 0, radius: 0 };
+      for (const bore of [50, 100, 200, 300, 500]) {
+        const style = impactStyle(bore, mode, velocity);
+        assert.ok(style.scale > previous.scale && style.radius > previous.radius, mode + ' ' + bore);
+        previous = style;
+      }
+    }
+  }
+});
