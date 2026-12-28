@@ -9,7 +9,7 @@ const zero = new T.Vector3();
 // around the actual part center, without moving its geometry or cut surfaces.
 function animate(root, node, pivot, offset, angles, arc, duration) {
   const end = new T.Quaternion().setFromEuler(new T.Euler(...angles));
-  const destination = pivot.clone().add(offset).sub(point.copy(pivot).applyQuaternion(end));
+  const destination = pivot.clone().add(offset);
   // Settle the lowest remaining vertex, including cut edges, on the range.
   if (node.userData.fallen) {
     let lowest = Infinity;
@@ -19,11 +19,23 @@ function animate(root, node, pivot, offset, angles, arc, duration) {
       for (let i = 0; i < vertices.count; i++)
         lowest = Math.min(lowest, point.fromBufferAttribute(vertices, i).applyQuaternion(end).y);
     }
-    if (Number.isFinite(lowest)) destination.y = -lowest;
+    if (Number.isFinite(lowest)) destination.y = point.copy(pivot).applyQuaternion(end).y - lowest;
+  }
+  // Interpolate the actual center, not the parent-space origin. A wheel
+  // rotating off an axle should not orbit the whole vehicle.
+  const start = pivot.clone().applyQuaternion(node.quaternion).add(node.position);
+  if (node.userData.fallen) {
+    // Constant downward acceleration up to contact. A short rebound
+    // dissipates the remaining speed before friction arrests the slide.
+    const launch = arc;
+    const fall = Math.max(0, start.y - destination.y);
+    duration = (launch + Math.sqrt(launch * launch + 19.62 * fall)) / 9.81;
+    arc = (9.81 * duration * duration) / 8;
   }
   if (!moving.has(root)) moving.set(root, new Map());
   moving.get(root).set(node, {
-    start: node.position.clone(),
+    start,
+    pivot,
     rotation: node.quaternion.clone(),
     end,
     destination,
@@ -38,13 +50,22 @@ export function updateVehicle(target, dt) {
   const active = moving.get(root);
   if (!active) return;
   for (const [node, motion] of active) {
-    const t = Math.min(1, (motion.time += dt) / motion.duration);
+    const elapsed = (motion.time += dt);
+    const fallen = node.userData.fallen;
+    const rebound = fallen ? 0.16 : 0;
+    const t = Math.min(1, elapsed / motion.duration);
     const ease = 1 - (1 - t) ** 2;
-    node.position.lerpVectors(motion.start, motion.destination, ease);
+    const slide = fallen ? 1 - (1 - Math.min(1, elapsed / (motion.duration + rebound))) ** 1.38 : ease;
+    node.position.lerpVectors(motion.start, motion.destination, slide);
     node.position.y = T.MathUtils.lerp(motion.start.y, motion.destination.y, t);
     node.position.y += motion.arc * 4 * t * (1 - t);
+    if (fallen && t === 1) {
+      const bounce = Math.min(1, (elapsed - motion.duration) / rebound);
+      node.position.y += 0.126 * bounce * (1 - bounce);
+    }
     node.quaternion.slerpQuaternions(motion.rotation, motion.end, ease);
-    if (t === 1) active.delete(node);
+    node.position.sub(point.copy(motion.pivot).applyQuaternion(node.quaternion));
+    if (elapsed >= motion.duration + rebound) active.delete(node);
   }
   root.updateMatrixWorld(true);
   target.bounds?.setFromObject(root);
@@ -113,9 +134,15 @@ function drop(root, node, center, severity) {
   const track = node.name === 'track';
   const hatch = node.name === 'hatch';
   if (track) buckle(node, side);
-  const z = track ? 1.22 : wheel ? rand(0.8, 2.6) + severity * rand(0.3, 2.8) : rand(1.1, 2.1) + severity * 1.6;
+  const z = track
+    ? 1.22
+    : wheel
+      ? 0.73 + severity * rand(0.7, 3.2)
+      : hatch
+        ? 1.8 + severity * 1.3
+        : 0.65 + severity * rand(0.8, 2.6);
   const offset = new T.Vector3(
-    track ? 0.45 : wheel ? Math.sign(center.x || 1) * rand(0.65, 2.35) : rand(-1.2, 1.2),
+    track ? 0.45 : wheel ? Math.sign(center.x || 1) * rand(0.4, 2.35) * severity : rand(-1.2, 1.2) * severity,
     -center.y,
     side * z,
   );
@@ -132,19 +159,19 @@ function drop(root, node, center, severity) {
             rand(-3, 3),
           ]
         : [-side * rand(1.2, 1.72), 0, rand(-2.6, 2.6)];
-  animate(root, node, center, offset, angles, track ? 0.13 : rand(0.45, 1.6), rand(0.58, 1.19));
+  animate(root, node, center, offset, angles, track ? 0.85 : 0.65 + severity * rand(1.1, 3.3), 0);
 }
 
 function burn(mesh, inverse, hit, severity, destroyed) {
   const { position, color } = mesh.geometry.attributes;
   if (!color) return;
   const world = new T.Matrix4().multiplyMatrices(inverse, mesh.matrixWorld);
-  const radius = 0.7 + 2.4 * severity;
+  const radius = 0.22 + 2.65 * severity;
   for (let i = 0; i < position.count; i++) {
     point.fromBufferAttribute(position, i).applyMatrix4(world);
     const near = 1 - T.MathUtils.smoothstep(point.distanceTo(hit), 0, radius);
     const char = destroyed ? 0.56 + 0.19 * Math.sin(point.x * 2 + point.y * 4) : 1;
-    const dark = (1 - near * 0.75) * char;
+    const dark = (1 - near * (0.2 + 0.55 * severity)) * char;
     const oxide = destroyed ? 0.5 + 0.5 * Math.sin(3.9 * point.x + 5.3 * point.z + point.y * 9) : 0;
     color.setXYZ(
       i,
@@ -158,6 +185,11 @@ function burn(mesh, inverse, hit, severity, destroyed) {
 
 export function damageVehicle(target, localPoint, severity, destroyed) {
   const root = target.group;
+  // Subsequent rounds can still carve and scorch a wreck. Collapse only
+  // happens at the transition to zero integrity, including during a salvo.
+  const wreck = root.userData.wreck;
+  destroyed = destroyed && !wreck;
+  if (destroyed) root.userData.wreck = true;
   root.updateWorldMatrix(true, true);
   const inverse = root.matrixWorld.clone().invert();
   const nearby = [];
@@ -167,7 +199,7 @@ export function damageVehicle(target, localPoint, severity, destroyed) {
   root.traverse((node) => {
     if (node.isMesh) burn(node, inverse, localPoint, severity, destroyed);
     const bounds = node.userData.bounds;
-    if (!bounds || node.userData.fallen) return;
+    if (!bounds || node.userData.fallen || wreck || (!destroyed && severity < 0.14)) return;
     const center = bounds.getCenter(new T.Vector3());
     const distance = bounds.distanceToPoint(localPoint);
     if (node.name === 'hull') {
@@ -182,18 +214,19 @@ export function damageVehicle(target, localPoint, severity, destroyed) {
         0.53,
       );
     } else if (node.name === 'turret') {
-      if (destroyed || distance < 1)
+      const shift = destroyed ? 1 : loss * severity;
+      if (destroyed || (severity > 0.29 && distance < 0.75))
         animate(
           root,
           node,
           center,
-          new T.Vector3(0.1, -0.21, side * 0.39).multiplyScalar(loss),
-          [side * loss * 0.34, -side * loss * 0.47, 0.11 * loss],
-          destroyed ? (tank ? 1.2 : 0.6) : 0.12,
+          new T.Vector3(0.1, -0.21, side * 0.39).multiplyScalar(shift),
+          [side * shift * 0.34, -side * shift * 0.47, 0.11 * shift],
+          destroyed ? (tank ? 0.36 : 0.19) + 0.53 * severity : 0.035,
           0.93,
         );
     } else if (node.name === 'gun') {
-      if (destroyed || distance < 0.9)
+      if (destroyed || (severity > 0.23 && distance < 0.65))
         animate(root, node, new T.Vector3(-1.94, 2.15, 0), zero, [0, 0.09 * side, loss * 0.31], 0, 0.57);
     } else nearby.push({ node, center, distance });
   });
@@ -209,8 +242,19 @@ export function damageVehicle(target, localPoint, severity, destroyed) {
     const sameSide = Math.sign(center.z) === side;
     const loose =
       destroyed &&
-      (node.name === 'hatch' || (sameSide && node.name === 'track') || Math.random() < (sameSide ? 0.45 : 0.11));
-    const direct = index < 1 + Math.floor(severity * 6) && distance < 0.69 + severity * 1.7;
+      ((node.name === 'hatch' && severity > 0.25) ||
+        (sameSide && node.name === 'track' && severity > 0.2) ||
+        Math.random() < (sameSide ? 0.45 : 0.11) * severity);
+    const threshold = node.name === 'track' ? 0.56 : node.name === 'wheel' ? 0.38 : 0.23;
+    const direct =
+      severity >= threshold &&
+      index < Math.ceil(severity * severity * 7) &&
+      distance < 0.04 + severity * 1.27;
+    if (!destroyed && !direct && node.name === 'panel' && index === 0 && distance < 0.24) {
+      // A glancing hit can bend the nearest plate on its mounts.
+      const edge = center.clone().setY(node.userData.bounds.max.y);
+      animate(root, node, edge, zero, [-side * 0.36 * loss, 0, 0.17 * loss], 0, 0.25);
+    }
     if (node.name === 'wheel') {
       const s = Math.sign(center.z);
       if (remaining.get(s) <= (tank ? 5 : 2) || !(direct || loose)) {

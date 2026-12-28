@@ -120,9 +120,30 @@ function breakCourses(section, seed) {
     geo.computeBoundingSphere();
   }
 }
+// The bounds include ladders and gutters. Use the actual low point of the
+// rotated geometry so a thin sheet cannot stop in mid-air on an empty corner.
+function groundHeight(section, center, rotation) {
+  const up = new T.Vector3(0, 1, 0).applyQuaternion(rotation.clone().invert());
+  let lowest = Infinity;
+  for (const mesh of section.meshes) {
+    const p = mesh.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      lowest = Math.min(lowest, up.x * p.getX(i) + up.y * p.getY(i) + up.z * p.getZ(i));
+    }
+  }
+  return Number.isFinite(lowest) ? center.dot(up) - lowest : 0;
+}
+
 function pose(section, part, t) {
   const angle = part.rotation.clone().slerp(part.endRotation, t);
   const offset = part.start.clone().lerp(part.end, t).sub(part.center.clone().applyQuaternion(angle));
+  if (part.hinge) {
+    // Rotate the observation deck as one assembly until the shaft shears off.
+    const arc = part.hinge.clone().sub(part.hinge.clone().applyQuaternion(angle));
+    arc.y -= 4 * t;
+    const release = T.MathUtils.smoothstep(t, 0.23, 1);
+    offset.lerp(arc, 1 - release);
+  }
   for (const mesh of section.meshes) {
     mesh.quaternion.copy(angle);
     mesh.position.copy(offset);
@@ -163,7 +184,12 @@ export function damageBuilding(target, localPoint, severity, destroyed) {
       mesh.material.needsUpdate = true;
     }
   }
+  const fatal = destroyed && !state.cleared;
   const pivot = new T.Vector3();
+  const awayX = localPoint.x < 0 ? 1 : -1;
+  const awayZ = localPoint.z < 0 ? 1 : -1;
+  const breakLevel = clamp(Math.floor(localPoint.y / 3.2), 2, 3);
+  const hinge = tower && fatal ? new T.Vector3(awayX * 3.1, 3.18 * breakLevel, 0) : null;
   for (const [i, section] of sections.entries()) {
     if (section.role === 'foundation') continue;
     const roof = section.role === 'roof';
@@ -174,21 +200,42 @@ export function damageBuilding(target, localPoint, severity, destroyed) {
     const support = roof && !tower && localPoint.y < center.y ? Math.max(0, horizontal - 2.7) : Infinity;
     const reach = Math.max(0, 1 - Math.min(distance, support) / radius);
     const prior = state.loss.get(section) || 0;
-    if (prior >= 1 || (!destroyed && reach <= 0)) continue;
-    const corner =
-      hangar &&
-      destroyed &&
-      center.x * (localPoint.x < 0 ? 1 : -1) > 17 &&
-      center.z * (localPoint.z < 0 ? 1 : -1) > 10;
+    if (prior >= 1 || (!fatal && reach <= 0)) continue;
+    // Long drainpipes span multiple storeys, unlike their parent bay.
+    if (fatal && tower && size.y > 12) {
+      for (const piece of section.meshes) {
+        const g = piece.geometry,
+          p = g.attributes.position;
+        for (let j = 0; j < p.count; j++) {
+          if (p.getY(j) > 12) p.setY(j, hinge.y + 0.7);
+        }
+        p.needsUpdate = true;
+        g.computeBoundingBox();
+        g.computeBoundingSphere();
+      }
+      size.y = hinge.y + 0.7;
+      center.y = size.y * 0.5;
+    }
+    // Keep the buttresses beyond the failed span. Further impacts can still
+    // damage surviving sections even after the target is cleared.
+    if (bunker && horizontal > 5.05 && distance > 1.6) continue;
+    if (tower && section.level < breakLevel && (roof || distance > 1.35)) continue;
+    if (tower && !fatal && !state.cleared && section.level < 5 && distance > 1.4) continue;
+    if (fatal && tower && section.level === breakLevel && !roof && center.x * awayX < -2.5 && size.y < 7) continue;
+    if (fatal && depot) {
+      const back = center.z * awayZ > 6;
+      const wing = center.x * awayX > 11 && center.z * awayZ > 0;
+      if (((back && center.x * awayX > -3) || wing) && prior < 0.21) continue;
+    }
+    const corner = hangar && fatal && center.x * awayX > 17 && center.z * awayZ > 10;
     if (corner && !roof && size.y > 5) {
-      state.loss.set(section, 1);
       continue;
     }
     const contribution = severity * (distance > radius ? 0.78 : 1.65) * reach;
-    const loss = destroyed ? 1 : Math.min(1, prior + contribution);
+    const loss = fatal ? 1 : Math.min(1, prior + contribution);
     state.loss.set(section, loss);
     if (loss < 0.08) continue;
-    const drop = loss >= 0.47 + noise(i) * 0.22 || destroyed;
+    const drop = loss >= 0.47 + noise(i) * 0.22 || fatal;
     if (drop) state.loss.set(section, 1);
     if (depot && drop && !roof && size.y > 5) fracture(group, sections, section, center, i);
     const mesh = section.meshes[0];
@@ -230,21 +277,42 @@ export function damageBuilding(target, localPoint, severity, destroyed) {
       }
     }
     if (depot && roof && !drop) euler.x += Math.sign(center.z) * reach * 0.36;
+    const deck = hinge && section.level >= 4 && drop;
+    if (deck) {
+      euler.set(
+        0.16 * awayZ + (noise(i) - 0.5) * 0.22,
+        0.18 * awayZ * awayX,
+        -awayX * (1.22 + 0.46 * noise(i + 8)),
+      );
+    } else if (bunker && drop && roof) {
+      euler.set(Math.sign(center.z) * (0.52 + 0.25 * noise(i)), 0.09, 0.18 * Math.sign(center.x));
+    } else if (depot && drop && roof) {
+      euler.x *= 1.64;
+      euler.z += (noise(i + 23) - 0.5) * 0.96;
+    }
     const endRotation = new T.Quaternion().setFromEuler(euler);
     if (drop) {
       end.x += toppling ? fall * size.y * 0.36 : (noise(i + 1) - 0.5) * 2;
       end.z += !toppling && !isSlab ? fall * size.y * 0.36 : (noise(i + 6) - 0.5) * 2;
-      if (tower) {
-        const lean = center.y * 0.28;
-        end.x += lean;
-        end.z -= lean * 0.5;
+      if (deck) {
+        end.copy(center).sub(hinge).applyQuaternion(endRotation).add(hinge);
+        end.x += awayX * (1.6 + noise(i) * 1.8);
+        end.z += awayZ * (noise(i) - 0.5) * 2.7;
       }
-      end.y =
-        foundation +
-        (isSlab ? 0.73 : 0.24) +
-        noise(i + 8) * (bunker ? 0.42 : 1.17) +
-        (tower ? center.y * 0.06 : 0);
-      if (hangar && roof) end.y = corner ? 4.64 : 0.35 + noise(i + 2) * 2.12;
+      const onPad = depot
+        ? Math.abs(end.x) < 15 && Math.abs(end.z) < 9.6
+        : bunker
+          ? Math.abs(end.x) < 9 && Math.abs(end.z) < 7
+          : tower
+            ? Math.abs(end.x) < 4 && Math.abs(end.z) < 4
+            : false;
+      const ground = onPad ? foundation : 0.04;
+      const bottom = groundHeight(section, center, endRotation);
+      const crush = roof ? 0.38 : 0.54;
+      end.y = ground + bottom * (1 - crush * noise(i + 3));
+      if (bunker) end.y = Math.min(end.y, ground + 1.12);
+      if (hangar && roof && corner) end.y = Math.max(end.y, 3.85);
+      end.y = Math.min(end.y, start.y - 0.12);
     } else {
       // A damaged bay bends toward the hit until its remaining supports fail.
       pivot.copy(center).sub(localPoint).setY(0).normalize();
@@ -252,12 +320,19 @@ export function damageBuilding(target, localPoint, severity, destroyed) {
       end.y -= Math.min(0.36 * size.y + 0.5, center.y * 0.52) * amount;
     }
     const width = clamp(Math.max(size.x, size.z) * 0.84, 1.3, 5.8);
-    const delay = destroyed
-      ? distance * 0.018 + noise(i) * 0.18 + (roof ? 0.34 : 0)
-      : Math.min(0.19, distance * 0.038);
-    const time = drop ? 0.36 + Math.sqrt(Math.max(0, start.y - end.y) * 0.122) : 0.37;
+    const delay = deck
+      ? 0.19 + 0.025 * (section.level - 4)
+      : fatal
+        ? distance * 0.018 + noise(i) * 0.18 + (roof ? 0.34 : 0)
+        : Math.min(0.19, distance * 0.038);
+    const time = deck
+      ? 1.93 + 0.035 * (section.level - 4)
+      : drop
+        ? 0.36 + Math.sqrt(Math.max(0, start.y - end.y) * 0.122)
+        : 0.37;
     const height = Math.min(1.84, width * 0.39);
     state.active.set(section, {
+      hinge: deck ? hinge : null,
       start,
       end,
       center,
@@ -272,6 +347,7 @@ export function damageBuilding(target, localPoint, severity, destroyed) {
       masonry: depot && !roof,
     });
   }
+  if (destroyed) state.cleared = true;
 }
 
 export function updateBuilding(target, dt) {
