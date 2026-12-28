@@ -520,6 +520,7 @@ function fire() {
   const tVac = (_dir.y + Math.sqrt(_dir.y ** 2 + 2 * 9.81 * origin.y)) / 9.81;
   latest.vacRange = Math.round(Math.hypot(_dir.x, _dir.z) * tVac);
   state.report = null;
+  impactReview = null;
   rebuildStats();
   refreshUI();
 }
@@ -808,6 +809,8 @@ function removeShot(index) {
   state.shots.splice(index, 1);
 }
 function reset() {
+  for (const key in layKeys) layKeys[key] = false;
+  orbitDrag = null;
   state.trigger = state.fallback = false;
   targets.forEach((target) => {
     if (!target.damaged) return;
@@ -1467,7 +1470,7 @@ function update(dt) {
       for (const p of dust)
         blasts.collapse(
           target.group.localToWorld(p.clone()),
-          target.kind === 'tower' ? 1.14 : 0.96,
+          target.kind === 'tower' ? (Math.abs(p.x) > 9 ? 1.75 : 1.14) : target.kind === 'hangar' ? 1.42 : 0.96,
           target.kind,
           p.y > 0,
         );

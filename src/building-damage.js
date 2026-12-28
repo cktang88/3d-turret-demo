@@ -120,6 +120,8 @@ function groundHeight(section, center, rotation) {
 
 function pose(section, part, t) {
   const angle = part.rotation.clone().slerp(part.endRotation, t);
+  // The cap tips as a unit. Its leading edges crumple only on touchdown.
+  if (part.landing) angle.slerp(part.landing, T.MathUtils.smoothstep(t, 0.75, 1));
   const offset = part.start.clone().lerp(part.end, t).sub(part.center.clone().applyQuaternion(angle));
   if (part.hinge) {
     // Rotate the observation deck as one assembly until the shaft shears off.
@@ -282,6 +284,16 @@ export function damageBuilding(target, localPoint, severity, destroyed) {
       euler.z += (noise(i + 23) - 0.5) * 0.96;
     }
     const endRotation = new T.Quaternion().setFromEuler(euler);
+    const cabin = deck && section.level >= 6;
+    const landing = cabin
+      ? new T.Quaternion().setFromEuler(
+          new T.Euler(
+            euler.x + (noise(i + 17) - 0.5) * 1.32,
+            euler.y + (noise(i + 3) - 0.5) * 0.92,
+            euler.z - awayX * (0.48 + noise(i) * 0.94),
+          ),
+        )
+      : null;
     if (drop) {
       end.x += toppling ? fall * size.y * 0.36 : (noise(i + 1) - 0.5) * 2;
       end.z += !toppling && !isSlab ? fall * size.y * 0.36 : (noise(i + 6) - 0.5) * 2;
@@ -298,9 +310,11 @@ export function damageBuilding(target, localPoint, severity, destroyed) {
             ? Math.abs(end.x) < 4 && Math.abs(end.z) < 4
             : false;
       const ground = onPad ? foundation : 0.04;
-      const bottom = groundHeight(section, center, endRotation);
+      const bottom = groundHeight(section, center, landing ?? endRotation);
       const crush = roof ? 0.38 : 0.54;
       end.y = ground + bottom * (1 - crush * noise(i + 3));
+      if (cabin) end.y = Math.min(end.y, 1.05 + 0.56 * noise(i));
+      if (depot && !roof) end.y = Math.min(end.y, ground + 0.53);
       if (bunker) end.y = Math.min(end.y, ground + 1.12);
       if (hangar && roof && corner) end.y = Math.max(end.y, 3.85);
       end.y = Math.min(end.y, start.y - 0.12);
@@ -329,7 +343,8 @@ export function damageBuilding(target, localPoint, severity, destroyed) {
       }
     state.active.set(section, {
       walls,
-      buckle: drop && roof && !tower ? buckleRoof(section, target.kind, center, i) : null,
+      landing,
+      buckle: drop && roof && (!tower || cabin) ? buckleRoof(section, target.kind, center, i) : null,
       hinge: deck ? hinge : null,
       start,
       end,
@@ -361,8 +376,14 @@ export function updateBuilding(target, dt) {
       part.sheared = true;
       if (part.width > 2) (dust ??= []).push(part.start.clone().lerp(part.end, 0.12));
     }
-    part.buckle?.(t);
-    for (const animate of part.walls.values()) animate(t);
+    if (part.landing && !part.touch && t >= 0.9) {
+      part.touch = true;
+      const hit = part.end.clone().setY(0);
+      hit.x += Math.sign(hit.x) * 2.1;
+      (dust ??= []).push(hit);
+    }
+    part.buckle?.(part.landing ? T.MathUtils.smoothstep(t, 0.86, 1) : t);
+    if (!part.heap) for (const animate of part.walls.values()) animate(t);
     pose(section, part, progress);
     if (t < 1) continue;
     if (part.drop) {

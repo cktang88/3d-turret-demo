@@ -3,6 +3,12 @@ import * as T from 'three';
 // Keep a single draw call per wall. A breach may replace its triangles during
 // the fall, so apply incremental rigid transforms by block ID, never by offset.
 export function crumbleWall(mesh, tower, stump, noise) {
+  // Bake a previous partial lean before switching to independent motion.
+  mesh.updateMatrix();
+  mesh.geometry.applyMatrix4(mesh.matrix);
+  mesh.position.set(0, 0, 0);
+  mesh.quaternion.identity();
+  mesh.updateMatrix();
   const { block, position } = mesh.geometry.attributes;
   const pieces = new Map();
   const v = new T.Vector3();
