@@ -28,7 +28,7 @@ export function scrubBelt(height) {
         fork(u, v, a * 0.78 + sign * (0.1 + random() * 0.86), size * (0.65 + 0.19 * random()), level - 1);
     }
     if (level <= 2)
-      for (let i = 0; i < 43; i++) {
+      for (let i = 0; i < 19; i++) {
         const dy = random() * 48 - 24;
         ctx.fillStyle = dy > 7 ? '#535035' : random() < 0.48 ? '#898152' : '#a3965f';
         ctx.fillRect(u + random() * 72 - 36, v + dy, 2 + random() * 7, 1 + random() * 6);
@@ -55,11 +55,11 @@ export function scrubBelt(height) {
         Math.abs(u + 0.65 * v + 48 * Math.sin(0.005 * v) - 33) < 10
       )
         continue;
-      const h = 1.15 + random() ** 2 * 3.8;
+      const h = 0.87 + random() ** 2 * 2.7;
       tmp.position.set(u, height(u, v) - 0.16, v);
       tmp.rotation.y = random() * Math.PI;
       tmp.scale.set(h * (0.8 + random() * 0.65), h, 1);
-      tint.setScalar(0.47 + random() * 0.49);
+      tint.setScalar(0.65 + random() * 0.62);
       for (let k = 0; k < 2; k++) {
         tmp.rotation.y += Math.PI / 2;
         tmp.updateMatrix();

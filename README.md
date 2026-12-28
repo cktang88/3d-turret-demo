@@ -13,7 +13,7 @@ Open the local URL printed by Vite. Use **Space** to fire, **Tab** to cycle targ
 
 ## Visuals and controls
 
-Use a WebGL 2 browser. **Workshop → Graphics** switches between High (ambient occlusion, bloom, tone mapping and SMAA) and Performance (direct rendering at a reduced pixel budget). The turret, flight and impact cameras share one continuous landscape. See [graphics references and asset credits](REFERENCES.md), [turret photographs](TURRET_REFERENCES.md) and [crew display photographs](DISPLAY_REFERENCES.md).
+Use a WebGL 2 browser. **Workshop → Graphics** switches between High (ambient occlusion, bloom, ACES tone mapping, SMAA and depth-aware flight blur) and Performance (direct rendering at a reduced pixel budget). The turret, flight and impact cameras share one continuous landscape. The tracked camera uses a short simulated exposure on the moving terrain. Pause the game or enable reduced motion in your operating system to disable that effect. See [graphics references and asset credits](REFERENCES.md), [turret photographs](TURRET_REFERENCES.md) and [crew display photographs](DISPLAY_REFERENCES.md).
 
 - Use the speaker key to mute sound or open **?** to adjust the sound level. Audio starts with the first interaction.
 - Change caliber under **Workshop** to swap between Kestrel RWS (below 50 mm), Jackal IFV (50–149 mm) and Goliath SP (150 mm and above).

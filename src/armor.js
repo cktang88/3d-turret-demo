@@ -16,7 +16,7 @@ function finish() {
   const c = document.createElement('canvas');
   c.width = c.height = 768;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#e6e4df';
+  ctx.fillStyle = '#efece3';
   ctx.fillRect(0, 0, 768, 768);
   for (let i = 0; i < 86000; i++) {
     const x = rand() * 768,
@@ -32,6 +32,23 @@ function finish() {
       ctx.fillRect(x, y, 0.3 + rand() * 1.9, i % 55 === 0 ? rand() * 38 : rand() * 2.45);
     }
   }
+  // Rain streaks pick up dust below fittings. Broken brush marks simulate
+  // edge scuffs without adding a separate decal draw per panel.
+  for (let i = 0; i < 68; i++) {
+    const x = rand() * 768,
+      y = rand() * 768;
+    const length = rand() * 177 + 16;
+    const gradient = ctx.createLinearGradient(x, y, x, y + length);
+    gradient.addColorStop(0, '#331e11');
+    gradient.addColorStop(1, '#48371e00');
+    ctx.fillStyle = gradient;
+    ctx.globalAlpha = 0.14;
+    ctx.fillRect(x, y, rand() * 5 + 1, length);
+    ctx.fillRect(x - 4, y, rand() * 20 + 4, length * 0.84);
+    ctx.fillStyle = '#ffeed4';
+    ctx.globalAlpha = 0.65;
+    for (let j = 0; j < 11; j++) ctx.fillRect(x + rand() * 29, y + rand() * 4, rand() * 5, rand() * 2);
+  }
   const map = new T.CanvasTexture(c);
   map.wrapS = map.wrapT = T.RepeatWrapping;
   map.anisotropy = 4;
@@ -42,8 +59,8 @@ const map = finish();
 function coat(color, metalness = 0.18, roughness = 0.76) {
   return new T.MeshStandardMaterial({ color, metalness, roughness, map, bumpMap: map, bumpScale: 0.002 });
 }
-const olive = coat('#939073'),
-  khaki = coat('#b2a582'),
+const olive = coat('#999674'),
+  khaki = coat('#bdaa86'),
   sand = coat('#c1ab83'),
   shadow = coat('#535342'),
   graphite = coat('#363637', 0.65, 0.56),
@@ -55,9 +72,21 @@ const glass = new T.MeshStandardMaterial({
   color: '#123237',
   roughness: 0.13,
   metalness: 0.31,
-  emissive: '#09232a',
+  emissive: '#10333f',
 });
-const red = new T.MeshStandardMaterial({ color: '#902812', metalness: 0.31, roughness: 0.37 });
+const canvasTan = coat('#b08a5a', 0.02, 0.94);
+const polished = new T.MeshStandardMaterial({
+  color: '#dfd2b0',
+  roughness: 0.34,
+  metalness: 0.43,
+  emissive: '#241f16',
+});
+const red = new T.MeshStandardMaterial({
+  color: '#a53316',
+  metalness: 0.31,
+  roughness: 0.37,
+  emissive: '#501006',
+});
 function part(g, geo, m, x, y, z) {
   const obj = new T.Mesh(geo, m);
   obj.position.set(x, y, z);
@@ -155,7 +184,8 @@ function stencil(text) {
   return new T.MeshStandardMaterial({
     map: tex,
     transparent: true,
-    opacity: 0.75,
+    opacity: 0.91,
+    emissive: '#352f23',
     depthWrite: false,
     roughness: 0.89,
   });
@@ -231,6 +261,10 @@ function hatch(g, x, y, z, m) {
   disc(g, shadow, x, y + 0.134, z, 0.468, 0.035, 48);
   disc(g, m, x, y + 0.166, z, 0.407, 0.045, 48, 0.463);
   for (const s of [-1, 1]) box(g, shadow, x + s * 0.195, y + 0.163, z + 0.36, 0.093, 0.089, 0.23);
+  for (const s of [-1, 1]) {
+    box(g, shadow, x + s * 0.295, y + 0.213, z - 0.023, 0.108, 0.058, 0.308, 0.009);
+    box(g, iron, x + s * 0.295, y + 0.251, z - 0.023, 0.075, 0.022, 0.211, 0);
+  }
   rod(
     g,
     graphite,
@@ -244,6 +278,7 @@ function hatch(g, x, y, z, m) {
 function sensor(g, x, y, z, m) {
   disc(g, black, x, y + 0.035, z, 0.222, 0.08);
   disc(g, m, x, y + 0.142, z, 0.175, 0.14, 24, 0.208);
+  disc(g, iron, x, y + 0.13, z, 0.203, 0.021, 24);
   box(g, shadow, x, y + 0.327, z, 0.43, 0.36, 0.37, 0.046);
   box(g, m, x, y + 0.34, z, 0.403, 0.36, 0.4, 0.026);
   box(g, m, x, y + 0.523, z - 0.04, 0.466, 0.038, 0.52, 0.006);
@@ -252,6 +287,15 @@ function sensor(g, x, y, z, m) {
     disc(g, iron, x + s * 0.26, y + 0.34, z, 0.09, 0.015, 28).rotation.z = Math.PI / 2;
     box(g, black, x, y + 0.35, z + s * 0.202, 0.33, 0.205, 0.046);
     box(g, glass, x, y + 0.35, z + s * 0.229, 0.282, 0.144, 0.016);
+    box(g, polished, x, y + 0.457, z + s * 0.238, 0.346, 0.018, 0.047, 0);
+    // A recessed second optical channel with coated objective and retaining rim.
+    for (const [d, r, mat] of [
+      [0.272, 0.075, black],
+      [0.285, 0.061, rim],
+      [0.294, 0.046, glass],
+    ]) {
+      disc(g, mat, x + s * d, y + 0.34, z, r, 0.019, 18).rotation.z = Math.PI / 2;
+    }
   }
 }
 function aerial(g, x, y, z, h) {
@@ -354,6 +398,72 @@ function lightStation(g) {
   }
   aerial(g, 0.63, 0.366, 0.351, 1.17);
 }
+// Canvas roll with puckered ends and compression at the two webbing belts.
+// Its folds are geometry so grazing sunlight catches each one independently.
+function stowage(g, top, end, heavy) {
+  const width = heavy ? 1.75 : 1.54;
+  const x = -0.22,
+    z = end + 0.134,
+    y = (top + 0.09) * 0.5 + 0.484;
+  const fabric = new T.CylinderGeometry(0.25, 0.25, width, 24, 36);
+  const pos = fabric.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const a = Math.atan2(pos.getZ(i), pos.getX(i));
+    const u = pos.getY(i) / width;
+    const bind = Math.exp(-Math.pow((Math.abs(u) - 0.31) * 19, 2));
+    const fold =
+      1 -
+      0.105 * bind +
+      0.037 * Math.sin(7 * a + u * 4) +
+      0.028 * Math.cos(13 * a - 3 * u) +
+      0.024 * Math.sin(69 * u + a);
+    pos.setXYZ(i, pos.getX(i) * fold, pos.getY(i) + 0.012 * Math.sin(a * 7 + 16 * u), pos.getZ(i) * fold);
+  }
+  fabric.computeVertexNormals();
+  part(g, fabric, canvasTan, x, y, z).rotation.z = Math.PI / 2;
+  for (const s of [-1, 1]) {
+    const belt = x + s * width * 0.31;
+    disc(g, shadow, belt, y, z, 0.251, 0.09, 24).rotation.z = Math.PI / 2;
+    box(g, iron, belt, y + 0.03, z + 0.253, 0.121, 0.11, 0.027, 0.009);
+    box(g, black, belt, y + 0.03, z + 0.271, 0.083, 0.067, 0.012, 0);
+    box(g, rim, belt, y + 0.034, z + 0.28, 0.088, 0.019, 0.013, 0);
+    box(g, shadow, belt, y - 0.149, z + 0.225, 0.081, 0.29, 0.028, 0).rotation.x = 0.26;
+    const cap = x + s * (width * 0.5 + 0.014);
+    for (const r of [0.075, 0.146, 0.197])
+      part(g, new T.TorusGeometry(r, 0.008, 5, 18), shadow, cap, y, z).rotation.y = Math.PI / 2;
+  }
+  // Bracketed auxiliary can sits beside the roll, outboard of the rear rack.
+  const cx = heavy ? 0.963 : 0.81;
+  box(g, shadow, cx, y - 0.007, z, 0.39, 0.485, 0.334, 0.042);
+  for (const sign of [-1, 1]) {
+    box(g, olive, cx, y, z + 0.169, 0.036, 0.421, 0.035, 0.008).rotation.z = sign * 0.7;
+    box(g, graphite, cx + sign * 0.172, y - 0.096, z + 0.177, 0.035, 0.306, 0.053, 0.005);
+  }
+  box(g, iron, cx, y - 0.105, z + 0.204, 0.429, 0.05, 0.03, 0);
+  disc(g, black, cx + 0.106, y + 0.25, z, 0.064, 0.058, 10);
+  rod(
+    g,
+    olive,
+    0.025,
+    [cx - 0.145, y + 0.205, z],
+    [cx - 0.128, y + 0.32, z],
+    [cx + 0.014, y + 0.32, z],
+    [cx + 0.029, y + 0.207, z],
+  );
+  // Raised tie-down eyes and a stowed column of spare links.
+  for (const side of [-1, 1]) {
+    part(g, new T.TorusGeometry(0.096, 0.023, 7, 18), iron, side * 1.039, top + 0.077, end - 0.773).rotation.y =
+      0.8;
+  }
+  if (!heavy) {
+    for (let k = 0; k < 4; k++) {
+      const q = 0.309 + k * 0.193;
+      box(g, graphite, q, top + 0.09, 0.594, 0.174, 0.082, 0.38, 0.014);
+      for (const n of [-1, 1]) box(g, iron, q, top + 0.132, 0.594 + n * 0.114, 0.114, 0.094, 0.079, 0.012);
+    }
+  }
+}
+
 // Clipped glacis, tapered appliqué panels and a low roof on the IFV variant.
 // The heavy housing has a long rear bustle and taller, steep-sided armor.
 function armoredStation(g, heavy) {
@@ -407,9 +517,17 @@ function armoredStation(g, heavy) {
       for (const z of [lo + 0.072, hi - 0.072])
         for (const y of [0.532, top - 0.485]) {
           disc(g, graphite, x + s * 0.178, y, z, 0.034, 0.013, 12).rotation.z = Math.PI / 2;
-          disc(g, rim, x + s * 0.192, y, z, 0.024, 0.024, 6).rotation.z = Math.PI / 2;
+          disc(g, polished, x + s * 0.192, y, z, 0.026, 0.024, 6).rotation.z = Math.PI / 2;
         }
       const center = (lo + hi) / 2;
+      // Thin weld and worn cap on each panel catch the low backlight.
+      box(g, rim, x + s * 0.176, top - 0.427, center, 0.015, 0.014, hi - lo - 0.092, 0);
+      box(g, shadow, x + s * 0.176, 0.461, center, 0.014, 0.029, hi - lo - 0.104, 0);
+      for (const u of [-1, 1]) {
+        const bracket = center + u * 0.134;
+        box(g, shadow, x + s * 0.066, top - 0.219, bracket, 0.109, 0.138, 0.064, 0.008).rotation.z = s * 0.38;
+        disc(g, polished, x + s * 0.124, top - 0.215, bracket, 0.023, 0.032, 6).rotation.z = Math.PI / 2;
+      }
       rod(
         g,
         graphite,
@@ -448,12 +566,30 @@ function armoredStation(g, heavy) {
   }
   hatch(g, -0.348, top + 0.047, 0.397, paint);
   sensor(g, 0.653, top + 0.055, -0.275, paint);
+  // Guard surrounding the raised observation head.
+  for (const sign of [-1, 1]) {
+    const bx = 0.653 + sign * 0.31;
+    rod(
+      g,
+      shadow,
+      0.021,
+      [bx, top + 0.044, -0.551],
+      [bx, top + 0.633, -0.548],
+      [bx, top + 0.643, -0.068],
+      [bx, top + 0.045, 0.006],
+    );
+  }
+  box(g, iron, 0.653, top + 0.643, -0.068, 0.652, 0.036, 0.042, 0);
   // Periscope brow on the forward roof.
   box(g, graphite, -0.649, top + 0.162, -0.689, 0.672, 0.233, 0.43, 0.018);
   box(g, glass, -0.649, top + 0.181, -0.917, 0.53, 0.129, 0.044);
   box(g, paint, -0.649, top + 0.303, -0.728, 0.728, 0.052, 0.597);
   box(g, paint, -0.988, top + 0.154, -0.719, 0.045, 0.247, 0.514);
+  box(g, black, -1.016, top + 0.172, -0.719, 0.024, 0.191, 0.322);
+  box(g, glass, -1.035, top + 0.172, -0.719, 0.02, 0.131, 0.269);
+  box(g, polished, -1.052, top + 0.252, -0.719, 0.018, 0.012, 0.278, 0);
   for (let i = 0; i < 8; i++) box(g, shadow, -0.649, top + 0.1 + i * 0.019, -0.469, 0.38, 0.011, 0.033, 0);
+  stowage(g, top, end, heavy);
   rear(g, (top + 0.09) * 0.5, end - 0.054, heavy ? 2.589 : 2.09, paint);
   // A pair of insulated looms wraps around the rear left corner.
   for (const lift of [0, 0.058]) {

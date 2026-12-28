@@ -1,3 +1,4 @@
+import { flightShutter } from './shutter.js';
 import { valley } from './valley.js';
 import * as T from 'three';
 import { LightProbeGenerator } from 'three/addons/lights/LightProbeGenerator.js';
@@ -106,7 +107,7 @@ function particles(scene) {
 
 export async function world(renderer, scene, camera) {
   const { land, detail, height, dome, haze } = await valley(scene);
-  scene.add(new T.HemisphereLight(0xc7dbff, 0xf6cdab, 0.92));
+  scene.add(new T.HemisphereLight(0xc7dbff, 0xf6cdab, 1.34));
   detail.visible = false;
   // Capture only the near field for indirect lighting. The dense terrain
   // outside the pad does not have to be drawn six times during startup.
@@ -135,13 +136,15 @@ export async function world(renderer, scene, camera) {
   Object.assign(ao.configuration, {
     aoRadius: 0.52,
     distanceFalloff: 0.9,
-    intensity: 2.2,
+    intensity: 1.36,
     halfRes: true,
     gammaCorrection: false,
   });
   if (hdr) composer.addPass(ao);
+  const shutter = flightShutter(camera);
+  composer.addPass(shutter.pass);
   const bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.05, intensity: 0.36 });
-  const tone = new ToneMappingEffect({ mode: ToneMappingMode.NEUTRAL });
+  const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
   composer.addPass(new EffectPass(camera, bloom, tone, new VignetteEffect({ darkness: 0.38, offset: 0.24 })));
   composer.addPass(new EffectPass(camera, new SMAAEffect()));
   const mapColor = new T.Color('#17232c');
@@ -163,7 +166,8 @@ export async function world(renderer, scene, camera) {
     resize(w, h) {
       composer.setSize(w, h);
     },
-    draw(mode, impact) {
+    draw(mode, impact, velocity) {
+      shutter.update(mode === 'follow' && !lite ? velocity : null);
       const map = mode === 'map';
       const close = mode === 'aim' && camera.position.length() < 50;
       land.visible = !map;
@@ -179,7 +183,7 @@ export async function world(renderer, scene, camera) {
       }
       dome.visible = !map;
       scene.background = map ? mapColor : null;
-      haze.density = mode === 'plot' ? 0.000025 : 0.000115;
+      haze.density = mode === 'plot' ? 0.000025 : 0.00016;
       scene.fog = map ? null : haze;
       ao.enabled = close && hdr;
       if (lite) renderer.render(scene, camera);

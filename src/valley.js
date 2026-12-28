@@ -33,10 +33,13 @@ function heights(data) {
     const mass = 0.64 * (Math.max(0, long - 850) * 1.06 + (med - 1550) * 0.48 + (rock - 1700) * 0.066) * cut;
     const foothills = Math.max(0, rock - 1190) * 0.108 * smooth(edge, 160, 1800);
     const floor = (rolling + local) * smooth(r, 5, 65) * (1 - smooth(r, 160, 460));
-    const horizon = smooth(-z, 30500, 43000) * (750 + 0.86 * (med - 1300) + 0.28 * (rock - 1300));
+    const distant = smooth(-z, 30500, 43000);
+    const high = sample(120 + x / 19, 80 + z / 32);
+    const horizon = distant * Math.max(0, 1800 + 1.5 * (long - 1600) + 1.3 * (high - 1600) + 0.36 * (med - 1600));
+    const crags = (sample(716 + x * 0.48, 131 + z * 0.48) - 1550) * 0.026 * smooth(edge, 200, 1100);
     return (
       horizon +
-      Math.max(0, mass + foothills + ribs + talus) +
+      Math.max(0, mass + foothills + ribs + talus + crags) +
       floor +
       smooth(r, 3.1, 10) *
         (0.045 * Math.cos(x * 2.3) * Math.sin(z * 1.2) + 0.033 * Math.sin(x * 4 + z * 6)) *
@@ -52,7 +55,7 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
   for (const t of [soil, stone, aerial]) t.colorSpace = T.SRGBColorSpace;
   // Nonuniform spacing keeps close gravel and the entire horizon connected
   // with no chunk seams. At the pivot the interval is about 14 cm.
-  const n = 784,
+  const n = 896,
     geometry = new T.PlaneGeometry(1, 1, n, n);
   geometry.rotateX(-Math.PI / 2);
   const { position, uv } = geometry.attributes;
@@ -66,6 +69,19 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
       position.setXYZ(k, x, height(x, z), z);
       uv.setXY(k, x / 4, -z / 4);
     }
+  // Sweep each east-west transect from the sun side. Project the running
+  // horizon onto uneven grid cells, in meters, before splitting into tiles.
+  const sunMask = new T.BufferAttribute(new Float32Array(position.count), 1);
+  for (let j = 0; j <= n; j++) {
+    let ridge = -Infinity;
+    for (let i = n; i >= 0; i--) {
+      const k = j * (n + 1) + i;
+      const h = position.getY(k) - coords[i] * 0.3;
+      ridge = Math.max(h, ridge);
+      sunMask.setX(k, 1 - smooth(ridge - h, 0.25, 13));
+    }
+  }
+  geometry.setAttribute('sunMask', sunMask);
   geometry.computeVertexNormals();
   const mat = new T.MeshStandardMaterial({
     map: soil,
@@ -77,13 +93,13 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { impact, rockTex: { value: stone }, valleyTex: { value: aerial } });
     shader.vertexShader =
-      'varying vec3 coord; varying float slope;\n' +
+      'attribute float sunMask; varying vec3 coord; varying float slope, sunlit;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\ncoord=position; slope=normal.y;',
+        '#include <begin_vertex>\ncoord=position; slope=normal.y; sunlit=sunMask;',
       );
     shader.fragmentShader =
-      'uniform vec2 impact; uniform sampler2D rockTex, valleyTex; varying vec3 coord; varying float slope;\n' +
+      'uniform vec2 impact; uniform sampler2D rockTex, valleyTex; varying vec3 coord; varying float slope, sunlit;\n' +
       shader.fragmentShader
         .replace(
           '#include <map_fragment>',
@@ -102,7 +118,12 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
       vec3 cutStone=texture2D(rockTex,vec2(p.x+p.y*.42,coord.y)*.008).rgb;
       stone*=.41+cutStone.r*3.9;
       float cliff=1.-smoothstep(.49,.994,slope);
-      float strata=.93+.07*sin(.38*coord.y+broad.g*14.);
+      float strata=.86+.14*sin(.38*coord.y+broad.g*14.);
+      float veins=texture2D(rockTex,(p+vec2(.5,.65)*coord.y)*.022).g;
+      stone*=vec3(1.07,.88,.85)*(.39+veins*4.2);
+      cliff=max(cliff,smoothstep(23.,90.,coord.y)*.65);
+      float washes=smoothstep(.15,.39,mottling.r+broad.g*.4);
+      earth*=mix(vec3(.62,.73,.81),vec3(1.28,1.16,.98),washes);
       diffuseColor.rgb=mix(earth,stone*strata,cliff*.88);
       diffuseColor.rgb*=.63+.8*texture2D(valleyTex,p/8400.).r;
       // The compacted road bed, softer shoulders and twin ruts are sampled
@@ -136,7 +157,11 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
       diffuseColor.rgb*=1.-.22*(1.-smoothstep(.4,1.5+border,abs(width-6.)))*gravel;
       float scorch=length(p-impact)*(.81+fine.g*1.8);
       diffuseColor.rgb*=.26+.74*smoothstep(2.,18.,scorch);
-      diffuseColor.rgb*=vec3(.79,.72,.7);
+      vec3 shade=vec3(.245,.367,.60);
+      float coverValue=texture2D(valleyTex,mat2(.8,.6,-.6,.8)*p/5100.).r;
+      float cloudShade=smoothstep(.055,.24,coverValue)*smoothstep(60.,650.,length(p));
+      diffuseColor.rgb*=mix(shade,vec3(1.),sunlit)*(1.-.44*cloudShade);
+      diffuseColor.rgb*=vec3(.86,.68,.54);
       diffuseColor.rgb*=.6+.4*smoothstep(.06,.8,slope);
       diffuseColor.rgb*=.45+.55*smoothstep(2.2,3.35,distance(coord.xz,vec2(0.,5.5)));
     `,
@@ -145,7 +170,7 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
           '#include <roughnessmap_fragment>',
           `
       #include <roughnessmap_fragment>
-      roughnessFactor=max(roughnessFactor,.76);
+      roughnessFactor=max(roughnessFactor,.93);
     `,
         );
     shader.fragmentShader = shader.fragmentShader.replace(
@@ -155,9 +180,9 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
         // More dust collects on the basin floor. Preserve sidelight on high
         // ridgelines instead of fading an entire range to one fog color.
         float highland=smoothstep(100.,1850.,coord.y);
-        float opacity=1.-exp(-fogDensity*fogDensity*vFogDepth*vFogDepth);
-        vec3 air=mix(fogColor*vec3(1.08,1.,.92),fogColor*vec3(.88,.93,1.),highland);
-        gl_FragColor.rgb=mix(gl_FragColor.rgb,air,opacity*(.955-.24*highland));
+        float opacity=1.-exp(-fogDensity*vFogDepth*.99);
+        vec3 air=mix(fogColor*vec3(1.22,1.06,.91),fogColor*vec3(.67,.8,.99),highland);
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,air,opacity*(.98-.22*highland));
       #endif
     `,
     );
@@ -169,7 +194,8 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
   for (let y = 0; y < n; y += cells)
     for (let x = 0; x < n; x += cells) {
       const tile = new T.PlaneGeometry(1, 1, cells, cells);
-      for (const name of ['position', 'normal', 'uv']) {
+      tile.setAttribute('sunMask', new T.BufferAttribute(new Float32Array((cells + 1) ** 2), 1));
+      for (const name of ['position', 'normal', 'uv', 'sunMask']) {
         const attr = tile.attributes[name],
           src = geometry.attributes[name],
           stride = attr.itemSize;
@@ -221,7 +247,7 @@ function scatter(height, rock, plant) {
     (i) => {
       const radius = 4 + random() ** 2 * 44;
       polar(radius);
-      const scale = (0.14 + random() ** 2 * Math.min(2, radius * 0.042)) / boulder.geometry.boundingSphere.radius;
+      const scale = (0.16 + random() ** 2 * Math.min(2, radius * 0.068)) / boulder.geometry.boundingSphere.radius;
       tmp.scale.set(scale, scale * (0.63 + random() * 0.42), scale);
       tmp.rotation.z = random() * 0.6;
     },
@@ -263,30 +289,26 @@ function scatter(height, rock, plant) {
       x = Math.cos(a),
       z = Math.sin(a),
       r = random() * 0.18;
-    const h = 0.14 + random() * 0.3,
-      w = 0.004 + random() * 0.008;
+    const h = 0.13 + random() * 0.24,
+      w = 0.003 + random() * 0.005;
     const green = 0.28 + random() * 0.26;
-    verts.push(
-      x * r - z * w,
-      0,
-      z * r + x * w,
-      x * r + z * w,
-      0,
-      z * r - x * w,
-      x * (r + 0.05),
-      h * 0.64,
-      z * (r + 0.05),
-      x * (r + 0.05),
-      h * 0.64,
-      z * (r + 0.05),
-      x * r + z * w,
-      0,
-      z * r - x * w,
-      x * (r + 0.17),
-      h,
-      z * (r + 0.17),
-    );
-    for (const f of [0.12, 0.12, 0.85, 0.85, 0.12, 1]) colors.push(f * green * 1.65, f * green, f * 0.115);
+    // Two edges follow the bend. This keeps the silhouette narrow from
+    // the side as well as from the front of the blade.
+    function bladePoint(distance, rise, side, light) {
+      verts.push(x * distance - z * w * side, h * rise, z * distance + x * w * side);
+      colors.push(light * green * 1.65, light * green, light * 0.115);
+    }
+    const base = (side) => bladePoint(r, 0, side, 0.12);
+    const bend = (side) => bladePoint(r + 0.039, 0.62, side * 0.65, 0.77);
+    base(1);
+    base(-1);
+    bend(1);
+    bend(1);
+    base(-1);
+    bend(-1);
+    bend(1);
+    bend(-1);
+    bladePoint(r + 0.132, 1, 0, 1.1);
   }
   const grass = new T.BufferGeometry();
   grass.setAttribute('position', new T.Float32BufferAttribute(verts, 3));
@@ -304,7 +326,7 @@ function scatter(height, rock, plant) {
         z = r * Math.sin(angle) + random() * 5 + 3;
       tmp.position.set(x, height(x, z), z);
       if (Math.hypot(x, z - 5.5) < 3.7) tmp.position.y = -5;
-      tmp.scale.setScalar(0.28 + random() ** 2 * 1.24);
+      tmp.scale.setScalar(0.25 + random() ** 2 * 1.12);
     },
     true,
   );
@@ -336,9 +358,10 @@ function scatter(height, rock, plant) {
 export async function valley(scene) {
   const loader = new T.TextureLoader(),
     gl = new GLTFLoader();
-  const [buffer, sky, boulder, plant, ...maps] = await Promise.all([
+  const [buffer, sky, clouds, boulder, plant, ...maps] = await Promise.all([
     new T.FileLoader().setResponseType('arraybuffer').loadAsync(path + 'canyon.i16'),
     new HDRLoader().loadAsync(path + 'table_mountain_2_puresky.hdr'),
+    loader.loadAsync(path + 'kloppenheim_06_sky.jpg'),
     gl.loadAsync(path + 'namaqualand_boulder_04.gltf'),
     gl.loadAsync(path + 'shrub_02.gltf'),
     ...[
@@ -365,12 +388,14 @@ export async function valley(scene) {
         pixels[i + c] = T.DataUtils.toHalfFloat((T.DataUtils.fromHalfFloat(pixels[i + c]) * 8) / luminance);
   }
   scene.environment = sky;
+  clouds.colorSpace = T.SRGBColorSpace;
+  clouds.wrapS = T.RepeatWrapping;
   const dome = new T.Mesh(
     new T.SphereGeometry(145000, 48, 24),
     new T.ShaderMaterial({
       side: T.BackSide,
       depthWrite: false,
-      uniforms: { skyMap: { value: sky } },
+      uniforms: { skyMap: { value: clouds } },
       vertexShader: `
     varying vec3 dir;
     void main(){ dir=position; gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);gl_Position.z=gl_Position.w; }
@@ -381,12 +406,17 @@ export async function valley(scene) {
     void main(){
       vec3 d=normalize(dir);
       float elevation=asin(clamp(d.y,-1.,1.));
-      vec2 uv=vec2(fract(atan(d.z,d.x)*.15915494+.343),.5+pow(max(0.,elevation)/1.5708,.54)*.5);
-      vec3 col=texture2D(skyMap,uv).rgb*vec3(1.37,1.18,1.16);
-      col=pow(col,vec3(1.23));
-      vec3 haze=vec3(.34,.4,.515);
-      float fade=smoothstep(-.012,.06,d.y);
-      gl_FragColor=vec4(mix(haze,col,fade),1.);
+      float u=atan(d.z,d.x)*.15915494+.61;
+      float v=1.-pow(1.-max(0.,elevation)/1.5708,3.15);
+      // atan wraps at the meridian. Differentiate the direction instead
+      // to avoid a bright mip seam when the flight camera crosses it.
+      vec2 du=vec2(-d.z,d.x)*.15915494/max(dot(d.xz,d.xz),.0001);
+      vec3 cloud=textureGrad(skyMap,vec2(u,v),vec2(dot(du,dFdx(d.xz)),dFdx(v)),vec2(dot(du,dFdy(d.xz)),dFdy(v))).rgb;
+      vec3 col=pow(cloud,vec3(1.9,1.8,1.62))*vec3(1.68,1.31,1.12);
+      float glare=max(dot(d,normalize(vec3(19.,4.,-4.))),0.);
+      vec3 sun=vec3(1.,.66,.29)*(.42*pow(glare,18.)+2.6*pow(glare,96.));
+      float fade=smoothstep(-.045,.14,d.y);
+      gl_FragColor=vec4(mix(vec3(.44,.48,.58),col,fade)+sun,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,

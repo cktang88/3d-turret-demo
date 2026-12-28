@@ -30,12 +30,12 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(47, 1, 0.005, 400000);
 camera.position.set(0, 9, 18);
 camera.lookAt(0, 1.5, -7);
-const sunlight = new THREE.DirectionalLight(0xffd5a5, 3.65);
-sunlight.position.set(19, 7, -4);
+const sunlight = new THREE.DirectionalLight(0xffdbad, 4.8);
+sunlight.position.set(19, 5.7, -4);
 sunlight.shadow.normalBias = 0.008;
 sunlight.shadow.bias = -0.00015;
 sunlight.castShadow = true;
-sunlight.shadow.mapSize.set(1024, 1024);
+sunlight.shadow.mapSize.set(2048, 2048);
 sunlight.shadow.camera.left = -12;
 sunlight.shadow.camera.right = 12;
 sunlight.shadow.camera.top = 12;
@@ -1207,8 +1207,8 @@ function resize() {
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     const distance = Math.max(1.17, 1.18 / camera.aspect);
-    aimPos.set(-5.65 * distance, 1.45 + 1.08 * distance, 5.5 + 7.64 * distance);
-    aimLook.set(0, 1.65, 5.5);
+    aimPos.set(-5.17 * distance, 1.45 + 0.78 * distance, 5.5 + 6.45 * distance);
+    aimLook.set(0, 1.83, 5.5);
     rig.setAimView(aimPos, aimLook);
     range.resize(width, height);
     camera.updateProjectionMatrix();
@@ -1235,7 +1235,11 @@ function render() {
       t.mapLabel.style.top = 50 - 50 * p.y + '%';
     }
   }
-  range.draw(rig.mode, latest?.points.at(-1));
+  range.draw(
+    rig.mode,
+    latest?.points.at(-1),
+    reducedMotion.matches || state.paused ? null : state.shots.at(-1)?.vel,
+  );
 }
 window.__scene = () => ({
   turretChildren: turretBase.children.length,

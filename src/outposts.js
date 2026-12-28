@@ -99,7 +99,7 @@ export function outposts(height) {
       panel(x + side * 0.25 * size, y + size * (1 + side * 0.25), z + 0.13, size * 0.5, size * 0.5, 0.08, shade);
     panel(x, y + size * 1.55, z, size * 1.12, size * 0.09, 0.26, red);
   }
-  board(14, -47, 2.2);
+  board(5, -56, 1.55);
   board(62, -58, 2.4);
   for (let i = 0; i < 25; i++) {
     const z = -stationStart - i * stationSpacing,
