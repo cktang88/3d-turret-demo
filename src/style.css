@@ -964,3 +964,5 @@ select {
  font:15px Barlow;
  text-transform:uppercase;
 }
+#sound-test{padding:6px 12px;margin:8px 10px 0 0;font:16px Barlow;text-transform:uppercase}
+#sound-check{font:12px var(--mono);color:var(--green)}

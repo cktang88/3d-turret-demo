@@ -50,7 +50,14 @@ export function createSound() {
     if (!ctx) {
       ctx = new AudioContext();
       bus = ctx.createGain();
-      bus.connect(ctx.destination);
+      // Catch stacked automatic shots while keeping the air rush audible.
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -10;
+      limiter.knee.value = 7;
+      limiter.ratio.value = 8;
+      limiter.attack.value = .003;
+      limiter.release.value = .18;
+      bus.connect(limiter).connect(ctx.destination);
       adjust();
       const samples = crackSamples(ctx.sampleRate);
       clips.crack = ctx.createBuffer(1, samples.length, ctx.sampleRate);
@@ -62,6 +69,16 @@ export function createSound() {
     if (!paused && ctx.state === 'suspended') ctx.resume();
   }
   for (const event of ['keydown', 'pointerdown']) window.addEventListener(event, unlock, { capture: true });
+  $('sound-test').onclick = async () => {
+    const result = $('sound-check');
+    if (paused) { result.textContent = 'Resume the range first'; return; }
+    if (muted || !+volume.value) { result.textContent = 'Muted · raise sound level'; return; }
+    unlock();
+    if (!ctx) { result.textContent = 'Audio unavailable'; return; }
+    await ctx.resume().catch(() => {});
+    result.textContent = ctx.state !== 'running' ? 'Audio blocked' :
+      await play('report', 1) ? 'Playing firing sound' : 'Sound failed to load';
+  };
   mute.onclick = () => {
     muted = !muted;
     if (+volume.value === 0) {
@@ -101,13 +118,14 @@ export function createSound() {
       level.disconnect();
     };
     src.start();
+    return true;
   }
   return {
     shot(caliber) {
-      play('report', 0.98, Math.max(0.63, Math.min(1.45, (60 / caliber) ** 0.22)));
+      play('report', 1.65, Math.max(0.63, Math.min(1.45, (60 / caliber) ** 0.22)));
     },
     hit() {
-      play('strike', 1.23);
+      play('strike', 1.8);
     },
     crack() {
       play('crack', 0.81);
@@ -116,11 +134,11 @@ export function createSound() {
       if (wind && flight && mode === 'follow') {
         const speed = Math.min(2, mach);
         wind.src.playbackRate.setTargetAtTime(0.68 + 0.27 * speed, ctx.currentTime, 0.07);
-        wind.level.gain.setTargetAtTime(0.26 + 0.36 * speed, ctx.currentTime, 0.09);
+        wind.level.gain.setTargetAtTime(0.67 + 0.71 * speed, ctx.currentTime, 0.09);
       }
       if (flight === (mode === 'follow')) return;
       flight = mode === 'follow';
-      if (flight) play('air', 0.26 + 0.36 * Math.min(2, mach));
+      if (flight) play('air', 0.67 + 0.71 * Math.min(2, mach));
       else if (wind) {
         wind.level.gain.setTargetAtTime(0, ctx.currentTime, 0.04);
         wind.src.stop(ctx.currentTime + 0.22);
