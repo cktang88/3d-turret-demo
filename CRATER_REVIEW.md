@@ -20,3 +20,9 @@ Check neighboring craters at the same zoom and orbit one of them to a grazing an
 - [Aerial view near Dak To, 1967](https://commons.wikimedia.org/wiki/File:B-52_bomb_craters_near_Dak_To_1967.jpg). Broken patches of exposed earth remain readable in the wider landscape. The surrounding vegetation partly conceals individual edges.
 
 These monochrome images inform shape, light and texture. Their differing terrain, age and scale limit comparisons. Keep the game's own desert palette. No photographs were incorporated into the game.
+
+## In-game follow-up
+
+A second review checked the dirt fan at 0.74 seconds, smoke around 3 seconds and the exposed ground after the smoke cleared. At double magnification, the first pass showed repeating chevrons in the airborne dirt and an almost circular dust front. The revision anchors grain to each moving particle, varies clump spacing, softens the ends with fine dust and spreads the low cloud unevenly. The camera moves closer during crater inspection. The relief retains some smooth grooves at the far lip.
+
+A manual miss produced one crater. After reset, a stopped hit on the tank left no terrain mark. The automated particle test verifies that a ground burst sheds dirt before its smoke disperses and a surface contact emits no dirt. These checks cover presentation and game behavior. They do not establish real-world blast dimensions or penetration.

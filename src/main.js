@@ -713,7 +713,7 @@ function finishShot(shot, contact) {
   if (earth) {
     craters.show(pos, vel, style);
     const label = '#' + craters.count + ' · ' + shot.caliber + ' mm · ' + fmtRange(report.rangeM);
-    sites.push({ pos, vel, label, scale: Math.max(0.065, style.radius * style.stretch * 0.061) });
+    sites.push({ pos, vel, label, scale: Math.max(0.042, style.radius * style.stretch * 0.032) });
     $('crater-list').add(new Option(label, String(sites.length - 1)));
     $('crater-list').value = String(sites.length - 1);
     $('crater-review').hidden = false;
@@ -725,7 +725,8 @@ function finishShot(shot, contact) {
     state.report = report;
     state.followDelay = 0;
     state.impactHold = 5.4 + style.duration;
-    if (rig.mode !== 'map' && workshop.hidden) rig.setMode('impact', { pos, vel, scale: style.zoom });
+    const scale = contact?.target.mobile ? 0.135 + 0.17 * style.zoom : style.zoom;
+    if (rig.mode !== 'map' && workshop.hidden) rig.setMode('impact', { pos, vel, scale });
   }
   refreshUI();
 }

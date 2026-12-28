@@ -103,7 +103,10 @@ function plumeBatch(scene, noise, glow, grit = false) {
         alpha*=smoothstep(-.01,1.,groundFade);
         #ifdef GRIT
           float grain=texture2D(noiseTex,uv*8.+.15*swirl).r;
-          float grit=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))+shape.z));
+          // UV-locked breakup travels with the dirt, including during a camera orbit.
+          vec3 hash=fract(vec3(floor(coord*vec2(52.,141.)),shape.z)*vec3(.1031,.1030,.0973));
+          hash+=dot(hash,hash.yzx+33.33);
+          float grit=fract((hash.x+hash.y)*hash.z);
           float streak=texture2D(noiseTex,coord*vec2(2.,.25)+shape.z).r;
           float mass=body+1.17*(grain-.5)+1.58*(grit-.5)+1.12*(streak-.5)-.5*coord.y;
           alpha*=smoothstep(.39,.75,mass);
@@ -197,8 +200,8 @@ export function createBlast(scene) {
   }
   function dust(origin, scale) {
     for (let i = 0; i < 48; i++) {
-      const a = (i * tau) / 48,
-        r = rand(21, 43) * scale;
+      const a = rand(0, tau),
+        r = rand(6, 45) * scale;
       puff(
         origin,
         new T.Vector3(Math.sin(a) * r, rand(0.5, 3) * scale, Math.cos(a) * r),
@@ -206,7 +209,7 @@ export function createBlast(scene) {
         rand(4.8, 8.7),
         rand(0, 0.12),
         0xb49372,
-        0.39,
+        rand(0.16, 0.38),
         { groundY: origin.y - 0.08, drag: 1.5, height: 0.57, rise: 0.42 * scale, drift: 0.16 },
       );
     }
@@ -321,27 +324,44 @@ export function createBlast(scene) {
       const height = scale ** 0.7;
       const rays = Math.ceil(16 + 9 * count);
       for (let i = 0; i < rays; i++) {
-        const a = (tau * (i + rand(-0.22, 0.22))) / rays;
+        const a = (tau * (i + rand(-0.75, 0.75))) / rays;
         const inner = Math.random() < 0.26;
-        const thickness = rand(0.34, 1.33);
+        const thickness = rand(0.45, 1.7);
         const shade = Math.random() < 0.57 ? 0x56402e : 0x644934;
         const spread = inner ? rand(3, 10) : rand(16, 31);
         const lift = (inner ? rand(42, 69) : rand(23, 54)) * (0.94 + 0.21 * steep);
         for (let j = 1; j <= 20; j++) {
           const t = (j + rand(-0.36, 0.36)) / 20;
           const out = spread * t;
-          const v = new T.Vector3(Math.cos(a) * out + rand(-1, 1), lift * t, Math.sin(a) * out + rand(-1, 1))
+          const scatter = 1 + 2.6 * t * t;
+          const v = new T.Vector3(
+            Math.cos(a) * out + rand(-scatter, scatter),
+            lift * t * rand(0.92, 1.05),
+            Math.sin(a) * out + rand(-scatter, scatter),
+          )
             .addScaledVector(axis, drift * 13 * t)
             .multiplyScalar(height);
+          // Fine entrained dust sheds off the dense core and hangs in the gaps.
+          if (j === 11 || j === 16)
+            puff(
+              ground,
+              v.clone().multiplyScalar(0.7),
+              rand(9, 18) * height,
+              rand(2, 4),
+              rand(0.04, 0.28),
+              0x946b4a,
+              rand(0.22, 0.44),
+              { groundY, drag: 2.1, rise: 0.37, drift: 0.12 },
+            );
           puff(
             ground,
             v,
-            (10.2 - 9.1 * t) * height * thickness * rand(0.68, 1.21),
+            (10.5 - 7.3 * t) * height * thickness * rand(0.5, 1.4),
             3.5,
             0.04 + 0.23 * (1 - t),
             shade,
-            0.94,
-            { groundY, grit: height, height: height * rand(10, 17) },
+            rand(0.55, 0.95),
+            { groundY, grit: height, height: height * rand(6, 14) * (1 - 0.45 * t) },
           );
         }
       }
@@ -442,13 +462,7 @@ export function createBlast(scene) {
   const posScale = new T.Vector3();
   const ember = { tint: new T.Color(0xff8531), intensity: 9, seed: 0, spin: 1 };
   function clear() {
-    puffs.length =
-      earthFan.mesh.count =
-      fragments.length =
-      chips.count =
-      fire.mesh.count =
-      smoke.mesh.count =
-        0;
+    puffs.length = earthFan.mesh.count = fragments.length = chips.count = fire.mesh.count = smoke.mesh.count = 0;
     light.intensity = 0;
   }
   return { muzzle, impact, update, clear };
