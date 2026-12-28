@@ -1,3 +1,5 @@
+import { stepService } from './service-clock.js';
+import { airMach } from './airflow.js';
 import { createSound } from './audio.js';
 import { createRecoil } from './recoil.js';
 import { createBlast } from './blast.js';
@@ -173,6 +175,7 @@ specs.forEach((spec, id) => {
 });
 
 const state = {
+  fastService: false,
   caliber: 60,
   barrel: 4,
   magazine: 8,
@@ -261,7 +264,7 @@ function rollWind() {
 function rebuildStats() {
   state.build = B.deriveBuild(state.caliber, state.barrel, state.magazine, state.rounds);
   state.driveYaw = B.driveYaw(state.build.inertiaYaw);
-  state.driveElev = B.driveElev(state.build.inertiaElev, B.gravityMoment(state.barrel, state.caliber, 0));
+  state.driveElev = state.build.elevationDrive;
   effRing.scale.setScalar(Math.max(1, state.build.effectiveRangeM));
   document.querySelector('#reload-preview').textContent =
     `Refill ${state.build.reloadS.toFixed(1)}s · more rounds, longer refill · new slots fill on reload`;
@@ -286,6 +289,10 @@ function requestFire() {
   }
   if (state.temp >= B.PHYS.HEAT_LOCK) {
     announce('COOLING · WAIT');
+    return;
+  }
+  if (state.build.elevStalled && !state.manual) {
+    announce('ELEVATION OVERLOAD · SHORTEN BARREL');
     return;
   }
   state.queued = true;
@@ -429,6 +436,7 @@ function fire() {
   range.fx.shoot(origin);
   const shock = slide.fire(state.caliber, state.barrel, mode, speed / v0Real);
   blasts.muzzle(origin, boreDir, shock);
+  state.fastService = false;
   sound.shot(state.caliber);
   ejectCase(origin, boreDir, state.caliber);
   state.rounds--;
@@ -639,6 +647,7 @@ function reset() {
   state.rounds = state.magazine;
   state.score = 0;
   state.hits = 0;
+  state.fastService = false;
   state.cycle = 0;
   state.reload = 0;
   state.temp = 0;
@@ -757,6 +766,9 @@ function refreshStatus() {
   const target = targets[state.selected];
   const empty = !target.alive;
   const unavailable = !state.manual && !state.aim && !!state.outKey;
+  $('cool').setAttribute('aria-pressed', String(state.fastService));
+  $('cool-label').textContent = state.fastService ? 'Cooling ×60' : 'Barrel heat';
+  $('cool-rate').textContent = state.fastService ? '×1' : '×60';
   $('station').textContent = variant + ' / ' + state.caliber + ' MM';
   $('weapon-status').textContent = state.paused
     ? 'Paused'
@@ -796,7 +808,9 @@ function refreshStatus() {
     $('view').textContent =
       'SHELL CAM   /   ' +
       speed +
-      ' m/s   ·   ALT ' +
+      ' m/s · M' +
+      airMach(latest.vel).toFixed(2) +
+      '   ·   ALT ' +
       fmtRange(latest.pos.y) +
       '   ·   T+' +
       latest.age.toFixed(1) +
@@ -961,7 +975,11 @@ for (const [id, output, suffix, key] of [
     document.querySelector(`#${output}`).textContent =
       `${key === 'barrel' ? state[key].toFixed(1) : state[key]}${suffix}`;
     if (key === 'magazine') state.rounds = Math.min(state.rounds, state.magazine);
-    if (key !== 'magazine') rebuildBarrel();
+    if (key !== 'magazine') {
+      state.queued = false;
+      state.warned = '';
+      rebuildBarrel();
+    }
     state.aimKey = '';
     rebuildStats();
     refreshUI();
@@ -975,6 +993,10 @@ document.querySelector('#fullscreen-btn').addEventListener('click', toggleFullsc
 document.querySelector('#map-btn').addEventListener('click', toggleMap);
 for (const btn of document.querySelectorAll('[data-bore]'))
   btn.onclick = () => {
+    if (btn.dataset.length) {
+      $('barrel').value = btn.dataset.length;
+      $('barrel').dispatchEvent(new Event('input'));
+    }
     $('caliber').value = btn.dataset.bore;
     $('caliber').dispatchEvent(new Event('input'));
   };
@@ -990,6 +1012,12 @@ $('previous').onclick = () => {
     const id = (state.selected + targets.length - i) % targets.length;
     if (targets[id].alive) return selectTarget(id);
   }
+};
+$('cool').onclick = () => {
+  if (!state.temp && !state.reload && !state.cycle) return announce('BARREL COLD');
+  state.fastService = !state.fastService;
+  announce(state.fastService ? 'COOLING + RELOAD ×60' : 'NORMAL TIME');
+  refreshUI();
 };
 $('pause').onclick = togglePause;
 $('reload').onclick = $('refill').onclick = () =>
@@ -1030,6 +1058,7 @@ window.addEventListener('keydown', (event) => {
     KeyF: toggleFullscreen,
     KeyM: toggleMap,
     KeyP: togglePause,
+    KeyC: $('cool').onclick,
     Escape: $('home').onclick,
   };
   action[key]?.();
@@ -1048,7 +1077,13 @@ function updateCamera(dt) {
   else if (rig.mode === 'plot') rig.update(dt, { points: state.trailPts });
   else rig.update(dt, null);
   if (rig.mode === 'aim' && !reducedMotion.matches) slide.shake(camera);
-  sound.camera(rig.mode);
+  const tracked = rig.mode === 'follow' ? followShot : null;
+  const mach = tracked ? airMach(tracked.vel) : 0;
+  sound.camera(rig.mode, mach);
+  if (tracked && mach > 1 && !tracked.crackPlayed && !state.paused) {
+    tracked.crackPlayed = true;
+    sound.crack();
+  }
 }
 function togglePause() {
   state.paused = !state.paused;
@@ -1068,15 +1103,10 @@ function update(dt) {
   }
   range.fx.update(dt, B.PHYS.WIND);
   blasts.update(dt, B.PHYS.WIND);
-  state.cycle = Math.max(0, state.cycle - dt);
-  state.temp = Math.max(0, state.temp - state.build.coolRate * dt);
-  if (state.reload > 0) {
-    state.reload = Math.max(0, state.reload - dt);
-    if (state.reload === 0) {
-      state.rounds = state.magazine;
-      rebuildStats();
-      announce('MAGAZINE READY');
-    }
+  if (stepService(state, dt)) {
+    state.rounds = state.magazine;
+    rebuildStats();
+    announce('MAGAZINE READY');
   }
   state.toastTime = Math.max(0, state.toastTime - dt);
   barrel.position.z = slide.step(dt);
@@ -1195,18 +1225,20 @@ function resize() {
   const width = wrap.clientWidth,
     height = wrap.clientHeight;
   if (
+    resize.platform !== variant ||
     resize.w !== width ||
     resize.h !== height ||
     resize.ratio !== renderer.getPixelRatio() ||
     canvas.width !== Math.floor(width * renderer.getPixelRatio()) ||
     canvas.height !== Math.floor(height * renderer.getPixelRatio())
   ) {
+    resize.platform = variant;
     resize.w = width;
     resize.h = height;
     resize.ratio = renderer.getPixelRatio();
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    const distance = Math.max(1.17, 1.18 / camera.aspect);
+    const distance = Math.max(1.17, 1.18 / camera.aspect) * (variant === 'Atlas' ? 1.12 : 1);
     aimPos.set(-5.17 * distance, 1.45 + 0.78 * distance, 5.5 + 6.45 * distance);
     aimLook.set(0, 1.83, 5.5);
     rig.setAimView(aimPos, aimLook);
@@ -1235,11 +1267,7 @@ function render() {
       t.mapLabel.style.top = 50 - 50 * p.y + '%';
     }
   }
-  range.draw(
-    rig.mode,
-    latest?.points.at(-1),
-    reducedMotion.matches || state.paused ? null : state.shots.at(-1)?.vel,
-  );
+  range.draw(rig.mode, latest?.points.at(-1), reducedMotion.matches ? null : state.shots.at(-1), state.paused);
 }
 window.__scene = () => ({
   turretChildren: turretBase.children.length,
@@ -1281,6 +1309,7 @@ window.render_game_to_text = () =>
     cooldown: Number(state.cycle.toFixed(2)),
     reload: Number(state.reload.toFixed(2)),
     heat: Number(state.temp.toFixed(1)),
+    serviceRate: state.fastService ? 60 : 1,
     queued: state.queued,
     wind: {
       ms: Number(B.windSpeed().toFixed(1)),

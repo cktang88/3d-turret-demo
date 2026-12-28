@@ -1,5 +1,24 @@
 import { $, icon } from './interface.js';
 
+// A brief N-shaped pressure pulse with scattered, decaying reflections.
+// This is a flyby heard from an imagined observer at the camera cut.
+export function crackSamples(rate) {
+  const samples = new Float32Array(Math.ceil(rate * 0.34));
+  let seed = 3259;
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / rate;
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    const noise = seed / 2147483648 - 1;
+    const pulse = (time, width) => (time >= 0 && time < width ? 1 - (2 * time) / width : 0);
+    samples[i] =
+      0.53 * pulse(t, 0.0035) +
+      0.27 * pulse(t - 0.013, 0.006) +
+      0.14 * pulse(t - 0.051, 0.009) +
+      (0.25 * noise + 0.15 * Math.sin(590 * t)) * Math.exp(-21 * t);
+  }
+  return samples;
+}
+
 export function createSound() {
   const volume = $('volume'),
     mute = $('mute');
@@ -33,6 +52,9 @@ export function createSound() {
       bus = ctx.createGain();
       bus.connect(ctx.destination);
       adjust();
+      const samples = crackSamples(ctx.sampleRate);
+      clips.crack = ctx.createBuffer(1, samples.length, ctx.sampleRate);
+      clips.crack.copyToChannel(samples, 0);
       names.forEach((name, i) => {
         clips[name] = data[i].then((bytes) => bytes && ctx.decodeAudioData(bytes)).catch(() => null);
       });
@@ -87,10 +109,18 @@ export function createSound() {
     hit() {
       play('strike', 1.23);
     },
-    camera(mode) {
+    crack() {
+      play('crack', 0.81);
+    },
+    camera(mode, mach = 0) {
+      if (wind && flight && mode === 'follow') {
+        const speed = Math.min(2, mach);
+        wind.src.playbackRate.setTargetAtTime(0.68 + 0.27 * speed, ctx.currentTime, 0.07);
+        wind.level.gain.setTargetAtTime(0.26 + 0.36 * speed, ctx.currentTime, 0.09);
+      }
       if (flight === (mode === 'follow')) return;
       flight = mode === 'follow';
-      if (flight) play('air', 0.89);
+      if (flight) play('air', 0.26 + 0.36 * Math.min(2, mach));
       else if (wind) {
         wind.level.gain.setTargetAtTime(0, ctx.currentTime, 0.04);
         wind.src.stop(ctx.currentTime + 0.22);

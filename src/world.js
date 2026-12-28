@@ -145,8 +145,13 @@ export async function world(renderer, scene, camera) {
   composer.addPass(shutter.pass);
   const bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.05, intensity: 0.36 });
   const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
-  composer.addPass(new EffectPass(camera, bloom, tone, new VignetteEffect({ darkness: 0.38, offset: 0.24 })));
-  composer.addPass(new EffectPass(camera, new SMAAEffect()));
+  const finish = new EffectPass(camera, bloom, tone, new VignetteEffect({ darkness: 0.38, offset: 0.24 }));
+  const aa = new EffectPass(camera, new SMAAEffect());
+  const liteFinish = new EffectPass(camera, new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }));
+  composer.addPass(finish);
+  composer.addPass(aa);
+  composer.addPass(liteFinish);
+  aa.renderToScreen = true;
   const mapColor = new T.Color('#17232c');
   const gl = renderer.getContext();
   const info = gl.getExtension('WEBGL_debug_renderer_info');
@@ -155,6 +160,8 @@ export async function world(renderer, scene, camera) {
   quality.value = lite ? 'lite' : 'high';
   function configure() {
     lite = quality.value === 'lite';
+    finish.enabled = aa.enabled = !lite;
+    liteFinish.enabled = lite;
     renderer.toneMapping = lite ? T.ACESFilmicToneMapping : T.NoToneMapping;
     renderer.setPixelRatio(lite ? Math.min(1, 1000 / innerWidth) : Math.min(devicePixelRatio, 1.5));
   }
@@ -166,8 +173,9 @@ export async function world(renderer, scene, camera) {
     resize(w, h) {
       composer.setSize(w, h);
     },
-    draw(mode, impact, velocity) {
-      shutter.update(mode === 'follow' && !lite ? velocity : null);
+    draw(mode, impact, shot, paused) {
+      const flight = mode === 'follow' ? shot : null;
+      shutter.update(lite || paused ? null : flight?.vel, flight);
       const map = mode === 'map';
       const close = mode === 'aim' && camera.position.length() < 50;
       land.visible = !map;
@@ -186,7 +194,7 @@ export async function world(renderer, scene, camera) {
       haze.density = mode === 'plot' ? 0.000025 : 0.00016;
       scene.fog = map ? null : haze;
       ao.enabled = close && hdr;
-      if (lite) renderer.render(scene, camera);
+      if (lite && !flight) renderer.render(scene, camera);
       else composer.render();
     },
   };

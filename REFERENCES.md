@@ -19,7 +19,7 @@
 | [Alchemist0823/three.quarks](https://github.com/Alchemist0823/three.quarks#readme) 0.18.0 and [ParticleSystem](https://github.com/Alchemist0823/three.quarks/blob/master/packages/three.quarks/src/ParticleSystem.ts) | Batched billboard particles share a generated radial texture. Muzzle flash and drifting smoke use separate emission and blending settings. |
 | [realism-effects](https://www.npmjs.com/package/realism-effects) | Checked package compatibility while considering screen-space GI. Chose probe lighting to avoid temporal history across camera changes. No dependency installed. |
 
-The exact installed versions are in [package-lock.json](package-lock.json). Performance mode bypasses the effects composer and keeps the probe, PBR materials, direct shadows and particles. Software renderers default to this mode.
+The exact installed versions are in [package-lock.json](package-lock.json). Performance mode bypasses the effects composer outside the tracked airflow view and keeps the probe, PBR materials, direct shadows and particles. Software renderers default to this mode.
 
 ## Landscape sources
 
@@ -69,3 +69,11 @@ The third independent review rated the updated build 7/10 against the concept at
 A fresh review compared the previous build with two lighting passes at the same viewport and shot timings. The first pass exposed a vertical mip seam where the sky longitude wraps, broad triangular grass and washed-out ground on the sunward side. The second pass uses explicit texture gradients, three triangles per bent blade and a rougher soil finish. The reviewer verified the seam and grass at 2× magnification. Distant mountain layering, cloud detail and the softness of the terrain at altitude remain the largest gaps against the illustration.
 
 The landscape uses a precomputed east-west sweep across the height grid to approximate shadows from low sunlight. The near turret uses a 2048² shadow map. [Tracking shutter](src/shutter.js) integrates the camera-space motion of the ground over a simulated six-millisecond exposure, with depth rejection around the shell. These are real-time approximations.
+
+## Shell wake
+
+[NASA Glenn, Mach Angle](https://www.grc.nasa.gov/www/k-12/airplane/machang.html) describes the Mach wave angle for small disturbances in supersonic flow. [airflow.js](src/airflow.js) uses that relationship for the projected wave outline, with wind-relative speed and the same sound speed and density falloff as the flight simulation. A nearby camera can see the cone outline only from some directions.
+
+The short wake refracts the rendered background behind the casing. Its eddies, contrast and speed of animation are tuned for visibility at game playback speeds. This is a visual approximation. It does not solve for flow around the shell or simulate condensation. The rendering pass leaves the trajectory and impact calculations unchanged.
+
+The supersonic audio cue is generated locally in [audio.js](src/audio.js) from a short N-shaped pulse and simulated reflections. It represents a flyby heard by a nearby observer when the camera picks up a supersonic round. A listener moving with the shell would hear something different. The mix changes with airspeed and avoids triggering another boom as the round slows through Mach 1.

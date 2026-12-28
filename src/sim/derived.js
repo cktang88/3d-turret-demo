@@ -7,7 +7,7 @@ import { barrelProfile } from './structure.js'
 export function deriveBuild(caliberMM, barrelM, magazine, roundsRemaining) {
   const inv = inertiaBreakdown(caliberMM, barrelM, roundsRemaining)
   const yd = driveYaw(inv.yaw)
-  const ed = driveElev(inv.elev, gravityMoment(barrelM, caliberMM, 0))
+  const ed = driveElev(inv.elev, gravityMoment(barrelM, caliberMM, 0), caliberMM)
   const ratio = recoilRatio(caliberMM, barrelM, 'focused')
   const cooldownF = shotCooldown(caliberMM, barrelM, 'focused')
   const cooldownB = shotCooldown(caliberMM, barrelM, 'burst')
@@ -28,6 +28,7 @@ export function deriveBuild(caliberMM, barrelM, magazine, roundsRemaining) {
     traverseAccelRad: yd.alpha0,
     maxTraverseRad: yd.omegaMax,
     elevStalled: ed.stalled,
+    elevationDrive: ed,
     cooldownS: cooldownF,
     burstCooldownS: cooldownB,
     reloadS: magazineRefill(caliberMM, magazine),

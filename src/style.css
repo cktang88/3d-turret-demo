@@ -826,3 +826,32 @@ select {
     display: none;
   }
 }
+#cool {
+  position: relative;
+}
+#cool-rate {
+  position: absolute;
+  right: 8px;
+  bottom: 24%;
+  font: bold 12px var(--mono);
+  color: var(--orange);
+}
+#cool[aria-pressed='true'] {
+  border-color: var(--orange);
+}
+.presets button {
+  min-width: 0;
+  padding-inline: 3px;
+}
+@media (max-width: 520px) {
+  .presets button {
+    font-size: 12px;
+  }
+  .presets button small {
+    font-size: 10px;
+  }
+  #cool-rate {
+    font-size: 10px;
+    right: 4px;
+  }
+}

@@ -2,11 +2,8 @@ import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-// Display variants share the simulated pivot. None of their mesh dimensions
-// participates in the flight or drive calculations.
-export function turretName(caliber = 60) {
-  return caliber < 50 ? 'Kestrel RWS' : caliber < 150 ? 'Jackal IFV' : 'Goliath SP';
-}
+import { mountFor } from './mount.js';
+export { turretName } from './mount.js';
 
 // A single deterministic paint finish for all of the painted parts. Coarse
 // stains are followed by scratches, grit and shallow chips in the coating.
@@ -190,13 +187,13 @@ function stencil(text) {
     roughness: 0.89,
   });
 }
-const markings = [stencil('K-14'), stencil('J-27'), stencil('G-08')];
+const markings = [stencil('K-14'), stencil('J-27'), stencil('G-08'), stencil('A-01')];
 function number(g, id, x, y, z, w, angle = -Math.PI / 2) {
   part(g, new T.PlaneGeometry(w, w * 0.41), markings[id], x, y, z).rotation.y = angle;
 }
 
-function platform(base, light, heavy) {
-  const r = light ? 1.08 : heavy ? 2.03 : 1.8;
+function platform(base, light, heavy, atlas) {
+  const r = atlas ? 2.49 : light ? 1.08 : heavy ? 2.03 : 1.8;
   // A chamfered concrete emplacement with tie-down plates at the corners.
   const edge = r + 0.243,
     cut = edge * 0.52;
@@ -616,11 +613,130 @@ function armoredStation(g, heavy) {
     }
   }
 }
+// Atlas is a fictional split-shoulder mount. The open central channel and
+// twin raised side housings keep its silhouette distinct from the closed SP.
+const oxide = coat('#725440', 0.32, 0.71);
+function atlasStation(g) {
+  disc(g, graphite, 0, 0.14, 0, 2.32, 0.29, 80);
+  hull(g, shadow, [
+    [0.2, 1.94, -1.64, 2.22, 0.52],
+    [0.39, 2.16, -1.96, 2.37, 0.51],
+    [0.62, 2.13, -1.94, 2.34, 0.49],
+  ]);
+  hull(g, olive, [
+    [0.56, 1.92, -0.24, 2.23, 0.34],
+    [1.69, 1.85, -0.05, 2.16, 0.43],
+    [2.18, 1.54, 0.15, 1.93, 0.27],
+  ]);
+  // Rear heat exchanger and an elevated maintenance balcony.
+  box(g, graphite, 0, 1.22, 2.17, 2.51, 0.92, 0.29, 0.068);
+  for (const s of [-1, 1]) {
+    box(g, black, s * 0.6, 1.24, 2.33, 1.1, 0.751, 0.055);
+    for (let i = 0; i < 8; i++)
+      box(g, shadow, s * 0.6, 0.936 + i * 0.087, 2.388, 1.056, 0.045, 0.142, 0.007).rotation.x = -0.32;
+    box(g, oxide, s * 1.193, 1.26, 2.33, 0.086, 0.824, 0.108);
+    box(g, red, s * 1.19, 0.874, 2.405, 0.084, 0.118, 0.039);
+    box(g, iron, s * 1.16, 0.7, 2.424, 0.075, 0.107, 0.589);
+    for (const x of [0.41, 1.244]) box(g, shadow, s * x, 1.068, 2.631, 0.047, 0.806, 0.052, 0);
+  }
+  box(g, shadow, 0, 0.711, 2.429, 2.586, 0.1, 0.56);
+  for (const h of [1.088, 1.451]) box(g, iron, 0, h, 2.631, 2.606, 0.047, 0.052, 0);
+  number(g, 3, 0, 1.942, 2.071, 1.012, 0);
+  for (const s of [-1, 1]) {
+    const x = s * 1.571;
+    hull(
+      g,
+      khaki,
+      [
+        [0.396, 0.702, -2.025, 2.06, 0.257],
+        [0.82, 0.769, -2.22, 2.242, 0.29],
+        [1.48, 0.769, -2.125, 2.232, 0.27],
+        [2.23, 0.59, -1.32, 1.995, 0.22],
+        [2.47, 0.487, -0.884, 1.59, 0.165],
+      ],
+      x,
+    );
+    // Exposed outer roundels, retaining rim and captive bolts.
+    for (const [dx, r, m] of [
+      [2.264, 0.747, shadow],
+      [2.35, 0.652, graphite],
+      [2.435, 0.561, oxide],
+      [2.489, 0.481, olive],
+      [2.532, 0.301, graphite],
+      [2.594, 0.228, rim],
+    ]) {
+      disc(g, m, s * dx, 1.196, -0.923, r, 0.129, 32).rotation.z = Math.PI / 2;
+    }
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI) / 6;
+      disc(
+        g,
+        polished,
+        2.565 * s,
+        1.196 + 0.404 * Math.cos(a),
+        -0.923 + 0.404 * Math.sin(a),
+        0.033,
+        0.054,
+        6,
+      ).rotation.z = Math.PI / 2;
+    }
+    // Segment the long aft flank with independently tapered access covers.
+    for (let i = 0; i < 2; i++) {
+      const z = 0.345 + i * 0.966;
+      hull(
+        g,
+        i === 0 ? olive : shadow,
+        [
+          [0.624, 0.105, z - 0.41, z + 0.41, 0.072],
+          [0.814, 0.196, z - 0.463, z + 0.463, 0.057],
+          [1.516, 0.196, z - 0.463, z + 0.463, 0.057],
+          [2.076, 0.055, z - 0.382, z + 0.382, 0.044],
+        ],
+        s * 2.268,
+      );
+      for (const edge of [-1, 1]) {
+        box(g, iron, s * 2.46, 1.157, z + edge * 0.377, 0.036, 0.684, 0.032, 0);
+        for (const y of [0.866, 1.445])
+          disc(g, polished, s * 2.494, y, z + edge * 0.377, 0.035, 0.049, 6).rotation.z = Math.PI / 2;
+      }
+    }
+    box(g, black, s * 2.467, 1.156, 1.31, 0.054, 0.555, 0.626);
+    for (let j = 0; j < 6; j++)
+      box(g, khaki, s * 2.526, 0.945 + j * 0.086, 1.31, 0.103, 0.043, 0.58, 0).rotation.z = 0.23 * s;
+    for (const offset of [-0.385, 0.385]) {
+      rod(
+        g,
+        graphite,
+        0.03,
+        [x + offset, 2.443, -0.694],
+        [x + offset, 2.628, -0.619],
+        [x + offset, 2.632, 1.421],
+        [x + offset, 2.39, 1.569],
+      );
+    }
+    for (let i = 0; i < 8; i++) box(g, shadow, x, 2.488, 0.477 + i * 0.119, 0.632, 0.062, 0.074, 0.007);
+    aerial(g, x, 2.476, 1.423, s > 0 ? 0.882 : 0.456);
+    rod(
+      g,
+      black,
+      0.035,
+      [s * 2.29, 0.698, -0.622],
+      [s * 2.387, 0.517, 0.377],
+      [s * 2.332, 0.486, 1.712],
+      [s * 1.784, 0.893, 2.256],
+    );
+  }
+  number(g, 3, -2.473, 1.168, 0.345, 0.716);
+  sensor(g, -1.571, 2.469, -0.241, olive);
+  hatch(g, 0.346, 2.177, 0.88, khaki);
+}
 export function armor(base, head, caliber = 60) {
   const light = caliber < 50,
     heavy = caliber >= 150;
-  platform(base, light, heavy);
-  if (light) lightStation(head);
+  const atlas = mountFor(caliber).name === 'Atlas';
+  platform(base, light, heavy, atlas);
+  if (atlas) atlasStation(head);
+  else if (light) lightStation(head);
   else armoredStation(head, heavy);
   batch(base);
   batch(head);
@@ -629,8 +745,9 @@ export function armor(base, head, caliber = 60) {
 export function barrelDetail(group, length, profile, caliber = 60) {
   const light = caliber < 50,
     heavy = caliber >= 150;
-  const paint = heavy ? sand : olive;
-  const radius = (light ? 0.045 : heavy ? 0.136 : 0.083) + profile.r2 * 0.71;
+  const atlas = mountFor(caliber).name === 'Atlas';
+  const paint = atlas ? khaki : heavy ? sand : olive;
+  const radius = (atlas ? 0.235 : light ? 0.045 : heavy ? 0.136 : 0.083) + profile.r2 * 0.71;
   function band(z, w, r, m, b = r) {
     disc(group, m, 0, 0, -z, r, w, 44, b).rotation.x = Math.PI / 2;
   }
@@ -656,6 +773,12 @@ export function barrelDetail(group, length, profile, caliber = 60) {
   if (heavy) {
     band(0.6 + length * 0.672, length * 0.136, radius * 1.52, sand);
     band(0.6 + length * 0.739, 0.089, radius * 1.55, shadow, radius * 1.16);
+  }
+  if (atlas) {
+    band(0.74, 0.814, radius * 1.567, shadow);
+    for (const k of [0.31, 0.578, 0.826]) band(0.6 + length * k, 0.098, radius * 1.531, oxide);
+    band(end - 0.167, 0.572, radius * 1.347, graphite);
+    band(end - 0.418, 0.068, radius * 1.363, iron);
   }
   band(end - 0.258, 0.092, radius * 1.11, iron);
   band(end - 0.033, 0.337, radius * 1.28, graphite);

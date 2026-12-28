@@ -52,10 +52,11 @@
           <small>Magazine</small><strong id="ammo-count"></strong>
           <div id="ammo-fill"></div>
         </button>
-        <div class="heat">
-          <small>Barrel heat</small><strong id="heat-count"></strong>
+        <button id="cool" class="heat" aria-pressed="false" title="Toggle 60× cooling and reload (C)">
+          <small id="cool-label">Barrel heat</small><strong id="heat-count"></strong
+          ><span id="cool-rate">×60</span>
           <div class="track"><div id="heat-fill"></div></div>
-        </div>
+        </button>
         <button id="fire"><span data-icon="aim"></span><strong>Fire</strong><kbd>Space</kbd></button>
       </section>
       <footer>
@@ -71,6 +72,7 @@
           <button data-bore="30">Light <small>30 mm</small></button>
           <button data-bore="60">Medium <small>60 mm</small></button>
           <button data-bore="155">Heavy <small>155 mm</small></button>
+          <button data-bore="350" data-length="8">Atlas <small>350 mm</small></button>
         </div>
         <div class="mode-label">SHOT MODE</div>
         <div class="mode-switch">
@@ -133,6 +135,7 @@
         </p>
         <div class="stat">Next target <kbd>Tab</kbd></div>
         <div class="stat">Fire <kbd>Space</kbd></div>
+        <div class="stat">60× cooling and reload <kbd>C</kbd></div>
         <div class="stat">Reload <kbd>R</kbd></div>
         <div class="stat">Manual aim <kbd>W A S D</kbd></div>
         <p>Select a target to resume automatic aiming.</p>

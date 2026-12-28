@@ -1,3 +1,4 @@
+import { mountFor } from '../mount.js'
 import { PHYS, roundMass, muzzleVelocity } from './constants.js'
 
 export function barrelProfile(caliberMM, barrelM) {
@@ -26,6 +27,8 @@ export function inertiaBreakdown(caliberMM, barrelM, roundsRemaining) {
     { name: 'armor', mass: 3768, yawR: 1.35 },
     { name: 'turret shell', mass: 2500, yawR: 0.9 },
   ]
+  const { housingKg } = mountFor(caliberMM)
+  if (housingKg) items.push({ name: 'Atlas drive housing', mass: housingKg, yawR: 1.65 })
   let yaw = 0, elev = 0, mass = 0
   for (const item of items) {
     yaw += item.mass * item.yawR * item.yawR
@@ -44,12 +47,17 @@ export function driveYaw(I) {
     omegaMax: PHYS.OMEGA_YAW_MAX,
   }
 }
-export function driveElev(I, gravityTorque) {
-  const net = PHYS.TAU_ELEV - gravityTorque - PHYS.DRAG_TORQUE_E
+// Fictional mount tiers. The same rated drive is used for the workshop
+// prediction and the live motor, including its power limit while moving.
+export function driveElev(I, gravityTorque, caliberMM = 0) {
+  const tier = mountFor(caliberMM).drive
+  const torque = PHYS.TAU_ELEV * tier
+  const power = PHYS.P_ELEV * tier
+  const net = torque - gravityTorque - PHYS.DRAG_TORQUE_E
   return {
-    inertia: I, tauMax: PHYS.TAU_ELEV, pMax: PHYS.P_ELEV, drag: PHYS.DRAG_TORQUE_E, gravityTorque,
+    inertia: I, tauMax: torque, pMax: power, drag: PHYS.DRAG_TORQUE_E, gravityTorque,
     alpha0: net / I,
-    omegaMax: Math.min(PHYS.OMEGA_ELEV_MAX, PHYS.P_ELEV / Math.max(gravityTorque + PHYS.DRAG_TORQUE_E, 1)),
+    omegaMax: Math.min(PHYS.OMEGA_ELEV_MAX, power / Math.max(gravityTorque + PHYS.DRAG_TORQUE_E, 1)),
     stalled: net <= 0,
   }
 }

@@ -13,10 +13,12 @@ Open the local URL printed by Vite. Use **Space** to fire, **Tab** to cycle targ
 
 ## Visuals and controls
 
-Use a WebGL 2 browser. **Workshop → Graphics** switches between High (ambient occlusion, bloom, ACES tone mapping, SMAA and depth-aware flight blur) and Performance (direct rendering at a reduced pixel budget). The turret, flight and impact cameras share one continuous landscape. The tracked camera uses a short simulated exposure on the moving terrain. Pause the game or enable reduced motion in your operating system to disable that effect. See [graphics references and asset credits](REFERENCES.md), [turret photographs](TURRET_REFERENCES.md) and [crew display photographs](DISPLAY_REFERENCES.md).
+Use a WebGL 2 browser. **Workshop → Graphics** switches between High (ambient occlusion, bloom, ACES tone mapping, SMAA and depth-aware flight blur) and Performance (reduced pixel budget). The turret, flight and impact cameras share one continuous landscape. The tracked camera uses a short simulated exposure on the moving terrain. Both presets show a short refractive wake in the shell camera. At supersonic speeds, a faint pressure wave can also appear around the nose. Pausing freezes the wake and disables motion blur. The operating system’s reduced motion setting disables both effects. See [graphics references and asset credits](REFERENCES.md), [turret photographs](TURRET_REFERENCES.md) and [crew display photographs](DISPLAY_REFERENCES.md).
 
 - Use the speaker key to mute sound or open **?** to adjust the sound level. Audio starts with the first interaction.
-- Change caliber under **Workshop** to swap between Kestrel RWS (below 50 mm), Jackal IFV (50–149 mm) and Goliath SP (150 mm and above).
+- Change caliber under **Workshop** to swap between Kestrel RWS (below 50 mm), Jackal IFV (50–149 mm) Goliath SP (150 mm to below 300 mm) and Atlas (300 mm and above). The **Atlas** preset selects 350 mm and an 8 m barrel. Its extra drive housing adds weight, and extreme designs can still overload the drive.
+- Click **Barrel heat** or press **C** to toggle 60× cooling, cycling and reload. Flight, aim and camera playback stay at normal speed. The multiplier resets on firing or when all three timers finish.
+- In flight the M readout shows speed relative to the air in Mach units. A supersonic camera cut plays a short flyby crack, and the rushing sound changes with speed.
 - Drag to orbit, use the wheel to zoom and select **Range** to reset the view.
 - Select a map label or open the target name for the full list.
 - Use **WASD** for manual aim. Selecting a target restores automatic aiming.

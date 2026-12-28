@@ -1,6 +1,6 @@
 # Turret art references
 
-The three fictional turrets in [armor.js](src/armor.js) use original procedural geometry and painted materials. The photographs linked below informed their silhouettes, weathering and visible hardware. The photographs are not bundled in the game. Each Wikimedia Commons page includes the image credits and licensing information.
+The four fictional turrets in [armor.js](src/armor.js) use original procedural geometry and painted materials. The photographs linked below informed their silhouettes, weathering and visible hardware. The photographs are not bundled in the game. Each Wikimedia Commons page includes the image credits and licensing information.
 
 The bore ranges are game art choices. None of the visual mesh dimensions affects the simulation.
 
@@ -17,9 +17,13 @@ The bore ranges are game art choices. None of the visual mesh dimensions affects
 - [M2A1 Bradley in Saudi Arabia](https://commons.wikimedia.org/wiki/File:US_M2A1_Bradley_deployed_to_Saudi_Arabia_during_Operation_Desert_Shield.jpg) shows the layered panels, slender aerials and the small hardware that establishes scale.
 - [Bradley museum display](https://commons.wikimedia.org/wiki/File:Nmusa-Bradley.jpg) shows the uneven sheen on an older finish and contrasting small metal fittings.
 
-## Goliath SP · 150 mm and above
+## Goliath SP · 150 mm to below 300 mm
 
 - [K9 exercise photograph](https://en.wikipedia.org/wiki/K9_Thunder#/media/File:2011.2.17_%EC%9C%A1%EA%B5%B06%ED%8F%AC%EB%B3%91%EC%97%AC%EB%8B%A8_k-9%2Ck-55_%EC%9E%90%EC%A3%BC%ED%8F%AC%EC%82%AC%EA%B2%A9_%287633864346%29.jpg) informed the tall silhouette and the contrasting, stepped barrel finish.
 - [Dutch M109 side view](https://commons.wikimedia.org/wiki/File:Dutch_M109_155_mm_Self-propelled_Howitzer_Right_Side.jpg) shows the high roof, long rear overhang and external stowage.
 
 The search also returned [K9 on the Move](https://commons.wikimedia.org/wiki/File:K9_on_the_Move_%289880437%29.jpg). It shows a truck and was excluded from the turret design.
+
+## Atlas · 300 mm and above
+
+An original fictional extension of the heavy platform. The broad split shoulders, outer roundels, vent banks and maintenance rail distinguish it from the Goliath. The same mount selection controls the visible housing and simulated drive. The Workshop preset pairs it with an 8 m barrel at 350 mm.
