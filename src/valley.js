@@ -7,7 +7,7 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 
-const path = '/valley/';
+const path = './valley/';
 const smooth = T.MathUtils.smoothstep;
 const lerp = T.MathUtils.lerp;
 function heights(data) {

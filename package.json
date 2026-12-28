@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "build:pages": "vite build --base=./ --outDir=dist-pages"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.20.0",

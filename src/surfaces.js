@@ -6,7 +6,7 @@ const surfaces = new Map();
 function maps(name) {
   if (surfaces.has(name)) return surfaces.get(name);
   const load = (kind) => {
-    const texture = loader.load('/surfaces/' + name + '-' + kind + '.jpg');
+    const texture = loader.load('./surfaces/' + name + '-' + kind + '.jpg');
     texture.wrapS = texture.wrapT = T.RepeatWrapping;
     texture.anisotropy = 4;
     return texture;

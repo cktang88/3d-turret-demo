@@ -36,7 +36,7 @@ export function createSound() {
   let loading;
   const names = ['report', 'air', 'strike', 'elevation', 'traverse', 'hoist', 'ram', 'breech', 'feed'];
   const data = names.map((n) =>
-    fetch('/audio/' + n + (['report', 'air', 'strike'].includes(n) ? '.mp3' : '.wav'))
+    fetch('./audio/' + n + (['report', 'air', 'strike'].includes(n) ? '.mp3' : '.wav'))
       .then((r) => r.arrayBuffer())
       .catch(() => null),
   );
