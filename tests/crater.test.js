@@ -60,3 +60,13 @@ test('visible geometry and contact agree across tile edges and irregular overlap
     }
   }
 });
+
+test('disturbance queries include shadows crossing a cell boundary and clear on reset', () => {
+  const { ground, hit } = fixture();
+  hit(63, -64);
+  assert.equal(ground.disturbed(65, -64), true);
+  assert.equal(ground.disturbed(73, -64), false);
+  assert.equal(ground.disturbed(73, -64, 10), true);
+  ground.clear();
+  assert.equal(ground.disturbed(63, -64), false);
+});

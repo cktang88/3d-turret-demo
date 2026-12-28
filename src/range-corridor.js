@@ -7,7 +7,7 @@ export const stationStart = 490;
 
 // Sparse desert thorn trees. Two intersecting cards share an alpha-tested
 // branch atlas. Variation in crown width, color and angle breaks up rows.
-export function scrubBelt(height) {
+export function scrubBelt() {
   let seed = 38103;
   const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
   const canvas = document.createElement('canvas');
@@ -39,35 +39,24 @@ export function scrubBelt(height) {
   map.colorSpace = T.SRGBColorSpace;
   const geometry = new T.PlaneGeometry(1.333, 1).translate(0, 0.5, 0);
   const material = new T.MeshLambertMaterial({ map, alphaTest: 0.38, side: T.DoubleSide });
-  const trees = new T.InstancedMesh(geometry, material, 10400);
-  const tmp = new T.Object3D(),
-    tint = new T.Color();
-  let count = 0;
-  for (let i = 0; i < 780; i++) {
-    const z = i < 54 ? random() * 330 - 274 : -random() * 29500;
-    const x = i < 54 ? random() * 430 - 168 : serviceX(z) + (random() - 0.5) * 1550;
-    for (let j = 0; j < 6; j++) {
-      const u = x + random() * 65 - 32,
-        v = z + random() * 33 - 16;
-      if (
-        Math.hypot(u, v) < 47 ||
-        Math.abs(u - serviceX(v)) < 13 ||
-        Math.abs(u + 0.65 * v + 48 * Math.sin(0.005 * v) - 33) < 10
-      )
-        continue;
-      const h = 0.87 + random() ** 2 * 2.7;
-      tmp.position.set(u, height(u, v) - 0.16, v);
-      tmp.rotation.y = random() * Math.PI;
-      tmp.scale.set(h * (0.8 + random() * 0.65), h, 1);
-      tint.setScalar(0.65 + random() * 0.62);
-      for (let k = 0; k < 2; k++) {
-        tmp.rotation.y += Math.PI / 2;
-        tmp.updateMatrix();
-        trees.setMatrixAt(count, tmp.matrix);
-        trees.setColorAt(count++, tint);
-      }
-    }
-  }
-  trees.count = count;
-  return trees;
+  return new T.Mesh(geometry, material);
+}
+
+// Keep the service tracks, station pads and the gun's immediate surroundings
+// clear. Match the winding tracks used by the terrain material.
+export function openGround(x, z) {
+  const access = x - serviceX(z);
+  const along = z + stationStart - Math.round((z + stationStart) / stationSpacing) * stationSpacing;
+  const cross = z + Math.sin(0.001 * x) * 245 + 350;
+  const side = access + Math.sin(0.0017 * z) * 83;
+  return (
+    Math.hypot(x, z - 5.5) > 47 &&
+    Math.abs(access) > 9 &&
+    !(Math.abs(access + 67) < 66 && Math.abs(along) < 41) &&
+    Math.abs(along + Math.max(-2300, Math.min(0, access)) * 0.06 + 12 * Math.sin(access * 0.006)) > 8 &&
+    Math.abs(side - Math.round(side / 1900) * 1900) > 8 &&
+    Math.abs(cross - Math.round(cross / 3500) * 3500) > 8 &&
+    Math.abs(x + 0.65 * z + 48 * Math.sin(0.005 * z) - 33) > 9 &&
+    Math.abs(x + Math.sin(0.0027 * z) * 136 + Math.sin(0.00071 * z) * 300 + Math.sin(0.011 * z) * 18 - 70) > 8
+  );
 }

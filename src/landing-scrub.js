@@ -1,128 +1,181 @@
 import * as T from 'three';
-import { serviceX } from './range-corridor.js';
+import { openGround } from './range-corridor.js';
 
-// Reuse the corridor thorn atlas at several scales, with scanned shrubs in
-// the foreground. Cells own their seeds, so nearby shots share the same grove.
-export function landingScrub(height, belt, plant, rock, original) {
+// Fade each plant independently of the CPU's streaming boundary. Ordered
+// coverage preserves depth testing for overlapping alpha-cutout branches.
+function fading(source, end) {
+  const mat = source.clone();
+  mat.customProgramCacheKey = () => 'scrub-' + end;
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      'varying float cover;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `
+      #include <begin_vertex>
+      float reach = ${end.toFixed(1)} * (.78 + .18*instanceColor.r);
+      float d = distance(cameraPosition, (modelMatrix * instanceMatrix[3]).xyz);
+      cover = 1. - smoothstep(.51*reach, reach, d);
+      if (cover <= 0.) transformed *= 0.;
+    `,
+      );
+    shader.fragmentShader =
+      'varying float cover;\n' +
+      shader.fragmentShader.replace(
+        '#include <alphatest_fragment>',
+        `
+      #include <alphatest_fragment>
+      float threshold = fract(52.982 * fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+      if (cover <= threshold) discard;
+    `,
+      );
+  };
+  return mat;
+}
+
+export function landingScrub(height, belt, plant, rock, original, disturbed) {
   const group = new T.Group();
-  const tmp = new T.Object3D();
-  const color = new T.Color();
-  const step = 28,
-    radius = 7;
-  const capacity = (2 * radius + 1) ** 2 * 9;
-  function batch(source, count) {
-    const mesh = new T.InstancedMesh(source.geometry, source.material, count);
-    mesh.count = 0;
-    group.add(mesh);
-    return mesh;
-  }
-  const thorn = batch(belt, capacity * 3);
-  const boulders = batch(rock.children[0], 64);
-  const bushes = plant.children.map((mesh) => batch(mesh, 64));
-  // Outside the gun's shadow frustum, project the same branch silhouettes
-  // down the sun vector. Only the flat basin receives these contact shadows.
-  const shade = batch(
-    {
-      geometry: belt.geometry,
-      material: new T.MeshBasicMaterial({
-        map: belt.material.map,
-        color: 0x100e10,
-        transparent: true,
-        opacity: 0.61,
-        depthWrite: false,
-        side: T.DoubleSide,
-        forceSinglePass: true,
-      }),
-    },
-    capacity,
+  const tmp = new T.Object3D(),
+    color = new T.Color();
+  const projected = {
+    geometry: belt.geometry,
+    material: new T.MeshBasicMaterial({
+      map: belt.material.map,
+      color: 0x100e10,
+      transparent: true,
+      opacity: 0.58,
+      depthWrite: false,
+      side: T.DoubleSide,
+      forceSinglePass: true,
+    }),
+  };
+
+  // Reuse a bank of rotated branch cards and one sun projection.
+  // No trigonometry or quaternion updates per card while streaming.
+  const directions = Array.from({ length: 96 }, (_, i) =>
+    new T.Matrix4().makeRotationFromEuler(new T.Euler(0.19, (i * Math.PI) / 64, 0, 'YXZ')),
   );
-  const add = (mesh) => {
-    tmp.updateMatrix();
+  const projection = new T.Matrix4().makeRotationFromEuler(new T.Euler(-Math.PI / 2, Math.atan2(19, 4), 0, 'YXZ'));
+  function add(mesh, basis) {
+    if (basis) tmp.matrix.copy(basis).scale(tmp.scale).setPosition(tmp.position);
+    else tmp.updateMatrix();
     mesh.setMatrixAt(mesh.count, tmp.matrix);
     mesh.setColorAt(mesh.count++, color);
-  };
-  let cellX, cellZ;
-  function populate(cx, cz) {
-    cellX = cx;
-    cellZ = cz;
-    for (const mesh of group.children) mesh.count = 0;
-    for (let i = -radius; i <= radius; i++) {
-      for (let j = -radius; j <= radius; j++) {
-        const u = cx + i,
-          v = cz + j;
-        let seed = Math.imul(u, 73856093) ^ Math.imul(v, 19349663);
-        const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-        const x0 = step * (u + random()),
-          z0 = step * (v + random());
-        const mature = random() ** 2 * 2.4;
-        const near = Math.abs(i) <= 2 && Math.abs(j) <= 2;
-        for (let k = 0; k < 9; k++) {
-          const x = x0 + (random() - 0.5) * 31,
-            z = z0 + (random() - 0.5) * 24;
-          const size = random(),
-            angle = random() * Math.PI;
-          const width = 0.78 + random() * 0.49;
-          color.setScalar(0.54 + random() * 0.61);
-          if (
-            Math.hypot(x, z) < 47 ||
-            Math.abs(x - serviceX(z)) < 9 ||
-            Math.abs(x + 0.65 * z + 48 * Math.sin(0.005 * z) - 33) < 9 ||
-            Math.abs(
-              x + Math.sin(0.0027 * z) * 136 + Math.sin(0.00071 * z) * 300 + Math.sin(0.011 * z) * 18 - 70,
-            ) < 8
-          )
-            continue;
-          const y = height(x, z);
-          if (Math.abs(y - original(x, z)) > 0.02) continue;
-          const h = k < mature ? 3.1 + size * 4.3 : 0.55 + size ** 2 * 1.65;
-          tmp.position.set(x, y - 0.08, z);
-          if (near && k === 6) {
-            const r = (0.24 + 0.64 * size) / boulders.geometry.boundingSphere.radius;
-            tmp.rotation.set(0.3, angle, 0);
-            tmp.scale.set(r, r * 0.72, r);
-            add(boulders);
-            continue;
-          }
-          if (near && k >= 7) {
-            tmp.rotation.set(0, angle, 0);
-            tmp.scale.setScalar(h * 0.79);
-            add(bushes[(k + Math.abs(u + v)) % bushes.length]);
-          } else {
-            tmp.scale.set(h * width, h, 1);
-            for (let card = 0; card < 3; card++) {
-              tmp.rotation.set(0.19, angle + (card * 2 * Math.PI) / 3, 0, 'YXZ');
-              add(thorn);
+  }
+
+  // Independent, overlapping size classes. Their combined density declines
+  // with distance. Moving the cache never swaps the species at a given root.
+  function layer(step, end, size, seedOffset) {
+    const detail = size === 0;
+    const margin = step * 1.65;
+    const cells = Math.ceil((end + margin) / step) + 1;
+    const capacity = (2 * cells + 1) ** 2;
+    const meshes = [];
+    function batch(source, n) {
+      const mesh = new T.InstancedMesh(source.geometry, fading(source.material, end), capacity * n);
+      mesh.count = 0;
+      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      mesh.boundingSphere = new T.Sphere();
+      meshes.push(mesh);
+      group.add(mesh);
+      return mesh;
+    }
+    const bushes = detail && plant.children.map((m) => batch(m, 1));
+    const boulders = detail && batch(rock.children[0], 1);
+    const thorn = !detail && batch(belt, size * 2);
+    const shade = batch(projected, detail ? 2 : size);
+    let lastX, lastZ;
+    function populate(xc, zc) {
+      lastX = xc;
+      lastZ = zc;
+      for (const mesh of meshes) mesh.count = 0;
+      const cx = Math.floor(xc / step),
+        cz = Math.floor(zc / step);
+      for (let i = cx - cells; i <= cx + cells; i++)
+        for (let j = cz - cells; j <= cz + cells; j++) {
+          let seed = Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ seedOffset;
+          const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+          const x0 = step * (i + random()),
+            z0 = step * (j + random());
+          if ((x0 - xc) ** 2 + (z0 - zc) ** 2 > (end + margin + step * 0.65) ** 2) continue;
+          const count = detail ? 3 : Math.ceil(random() ** 1.3 * size);
+          for (let k = 0; k < count; k++) {
+            const x = x0 + (random() - 0.5) * step * 1.04,
+              z = z0 + (random() - 0.5) * step * 0.71;
+            const variation = random(),
+              angle = random() * Math.PI,
+              width = 0.73 + random() * 0.58;
+            color.setScalar(0.53 + random() * 0.65);
+            if ((x - xc) ** 2 + (z - zc) ** 2 > (end + margin) ** 2 || !openGround(x, z)) continue;
+            // The inner range is flat beyond the near pad. Skip expensive
+            // relief samples here, especially while streaming during flight.
+            const flat = z < -490 && z > -30350 && Math.abs(x) < -0.35 * z;
+            const y = flat ? 0 : original(x, z);
+            if (Math.abs(y) > 22) continue;
+            if (disturbed ? disturbed(x, z, 0.38) : Math.abs(height(x, z) - y) > 0.02) continue;
+            const h =
+              size === 3
+                ? 3.4 + variation * 4
+                : !detail && k === 0
+                  ? 1.6 + variation * 3.8
+                  : 0.54 + variation ** 2 * 1.62;
+            tmp.position.set(x, y - 0.08, z);
+            if (detail && k === 2) {
+              const r = (0.24 + 0.64 * variation) / boulders.geometry.boundingSphere.radius;
+              tmp.rotation.set(0.3, angle, 0);
+              tmp.scale.set(r, r * 0.72, r);
+              add(boulders);
+              continue;
+            }
+            if (detail) {
+              tmp.rotation.set(0, angle, 0);
+              tmp.scale.setScalar(h * 0.79);
+              add(bushes[(k + Math.abs(i + j)) % bushes.length]);
+            } else {
+              tmp.scale.set(h * width, h, 1);
+              const direction = Math.floor((angle * 64) / Math.PI);
+              add(thorn, directions[direction]);
+              add(thorn, directions[direction + 32]);
+            }
+            // This circle encloses the full projected card, from trunk
+            // to canopy. Don't let it bridge depressions or the crater rim.
+            if (flat && !disturbed?.(x - 1.615 * h, z + 0.34 * h, 1.88 * h)) {
+              tmp.position.y = 0.024;
+              tmp.scale.set(width * h, h * 3.3, 1);
+              add(shade, projection);
             }
           }
-          if (Math.abs(y) < 0.001) {
-            tmp.position.y = 0.025;
-            tmp.rotation.set(-Math.PI / 2, Math.atan2(19, 4), 0, 'YXZ');
-            tmp.scale.set(width * h, h * 3.3, 1);
-            add(shade);
-          }
+        }
+      for (const mesh of meshes) {
+        mesh.boundingSphere.center.set(xc, 0, zc);
+        mesh.boundingSphere.radius = end + margin + 60;
+        for (const attr of [mesh.instanceMatrix, mesh.instanceColor]) {
+          if (!attr || !mesh.count) continue;
+          attr.clearUpdateRanges();
+          attr.addUpdateRange(0, mesh.count * attr.itemSize);
+          attr.needsUpdate = true;
         }
       }
     }
-    for (const mesh of group.children) {
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      mesh.computeBoundingSphere();
-    }
+    return {
+      update({ x, y, z }) {
+        const visible = Math.abs(y) < end + 24;
+        if (visible && (lastX === undefined || Math.hypot(x - lastX, z - lastZ) > margin)) populate(x, z);
+        for (const mesh of meshes) mesh.visible = visible && mesh.count > 0;
+      },
+      invalidate() {
+        lastX = undefined;
+      },
+    };
   }
-  group.visible = false;
-  function update(point, camera) {
-    group.visible = !!point && camera.position.distanceToSquared(point) < 4800 ** 2;
-    if (!group.visible) return;
-    const x = Math.floor(point.x / step),
-      z = Math.floor(point.z / step);
-    // Retain the same foreground meshes if the impact is across a cell edge.
-    if (cellX === undefined || Math.abs(cellX - x) > 1 || Math.abs(cellZ - z) > 1) populate(x, z);
-  }
+  const layers = [layer(32, 124, 0, 171), layer(37, 510, 7, 319), layer(126, 1820, 3, 533)];
   return {
     group,
-    update,
+    update(_point, camera) {
+      for (const l of layers) l.update(camera.position);
+    },
     invalidate() {
-      cellX = undefined;
+      for (const l of layers) l.invalidate();
     },
   };
 }

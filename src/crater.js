@@ -195,6 +195,18 @@ export function createCrater(land, baseHeight) {
   });
   const modified = new Set();
   let count = 0;
+  // Index crater footprints separately so foliage queries skip triangulation.
+  const bins = new Map();
+  function disturbed(x, z, radius = 0) {
+    if (!count) return false;
+    for (let i = Math.floor((x - radius) / 64); i <= Math.floor((x + radius) / 64); i++)
+      for (let j = Math.floor((z - radius) / 64); j <= Math.floor((z + radius) / 64); j++) {
+        const bucket = bins.get(i * 65536 + j);
+        if (bucket?.some((h) => Math.abs(h.x - x) <= h.rx + radius && Math.abs(h.z - z) <= h.rz + radius))
+          return true;
+      }
+    return false;
+  }
   function height(x, z) {
     for (const tile of modified) {
       const { min, max } = tile.bounds;
@@ -209,6 +221,12 @@ export function createCrater(land, baseHeight) {
   function show(point, velocity, style) {
     const hit = stamp(point, velocity, style);
     count++;
+    for (let i = Math.floor((hit.x - hit.rx) / 64); i <= Math.floor((hit.x + hit.rx) / 64); i++)
+      for (let j = Math.floor((hit.z - hit.rz) / 64); j <= Math.floor((hit.z + hit.rz) / 64); j++) {
+        const key = i * 65536 + j;
+        if (!bins.has(key)) bins.set(key, []);
+        bins.get(key).push(hit);
+      }
     for (const tile of tiles) {
       const { min, max } = tile.bounds;
       if (hit.x + hit.rx < min.x || hit.x - hit.rx > max.x || hit.z + hit.rz < min.z || hit.z - hit.rz > max.z)
@@ -235,11 +253,13 @@ export function createCrater(land, baseHeight) {
       tile.mesh.geometry = tile.source;
       tile.cells.clear();
     }
+    bins.clear();
     count = 0;
     modified.clear();
   }
   return {
     height,
+    disturbed,
     show,
     clear,
     get count() {
