@@ -39,3 +39,25 @@ for (const kind of ['tower', 'depot'])
       assert.ok(heights.size >= 2);
     }
   });
+
+test('a depot awning separates from its falling door and settles close to horizontal', (t) => {
+  t.mock.method(T.TextureLoader.prototype, 'load', () => new T.Texture());
+  const group = building('depot');
+  const target = { group, kind: 'depot', hp: 9, maxHp: 16, bounds: new T.Box3().setFromObject(group) };
+  damageBuilding(target, new T.Vector3(-1, 4, 9.7), 0.44, false);
+  updateBuilding(target, 5);
+  // Only the two bays straddling the strike lose their sheets. The adjacent bays lean.
+  const sheets = group.children.filter((m) => m.material.userData.awning);
+  const fallen = sheets.filter((m) => {
+    const x = m.geometry.boundingBox.getCenter(new T.Vector3()).x;
+    return Math.abs(x) < 5;
+  });
+  assert.equal(fallen.length, 2);
+  for (const sheet of sheets.filter((m) => !fallen.includes(m)))
+    assert.ok(new T.Box3().setFromObject(sheet).max.y > 5);
+  for (const sheet of fallen) {
+    const bounds = new T.Box3().setFromObject(sheet);
+    assert.ok(bounds.max.y < 2.2);
+    assert.ok(new T.Vector3(0, 1, 0).applyQuaternion(sheet.quaternion).y > 0.95);
+  }
+});

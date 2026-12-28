@@ -288,6 +288,8 @@ export function building(kind) {
     box(iron, 0, 5, -2, 2.41, 0.46, 2.41);
     vent(0, 5, -0.76, 2, 0.37);
   } else if (kind === 'depot') {
+    const awning = finish(0x9e4e30);
+    awning.userData.awning = true;
     const brick = masonry();
     brick.userData.masonry = true;
     box(weather, 0, 0.52, 0, 30, 1.04, 19);
@@ -311,7 +313,7 @@ export function building(kind) {
     for (const x of [-9, -2, 5]) {
       box(iron, x, 3.55, 9.58, 5.81, 5.14, 0.2);
       for (let j = 0; j < 24; j++) box(zinc, x, 1.17 + j * 0.204, 9.71, 5.42, 0.186, 0.18);
-      box(oxide, x, 6.21, 10.32, 6.28, 0.22, 2.29);
+      box(awning, x, 6.21, 10.32, 6.28, 0.22, 2.29);
       for (const s of both) drum(oxide, x + s * 2.75, 1.48, 10.2, 0.12, 1.12);
     }
     box(slab, 0, 0.49, 10.47, 29, 0.98, 1.96);

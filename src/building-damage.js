@@ -134,6 +134,19 @@ function pose(section, part, t) {
     if (part.walls.has(mesh)) continue;
     mesh.quaternion.copy(angle);
     mesh.position.copy(offset);
+    // A sheet over the roller door peels away when the door hits the pad.
+    // Rotate around its own centre so it cannot stand on edge like a wall.
+    if (part.drop && mesh.material.userData.awning) {
+      const u = T.MathUtils.smoothstep(t, 0.44, 1);
+      const g = mesh.geometry;
+      if (!g.boundingBox) g.computeBoundingBox();
+      if (g.boundingBox.isEmpty()) continue;
+      const c = g.boundingBox.getCenter(new T.Vector3());
+      const world = c.clone().applyQuaternion(angle).add(offset);
+      world.y = T.MathUtils.lerp(world.y, world.z > 11.5 ? 0.28 : 1.31, u);
+      mesh.quaternion.slerp(new T.Quaternion().setFromEuler(new T.Euler(0.17, 0.31, 0.08)), u);
+      mesh.position.copy(world).sub(c.applyQuaternion(mesh.quaternion));
+    }
   }
 }
 
