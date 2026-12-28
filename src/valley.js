@@ -89,9 +89,10 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
     normalMap: normal,
     normalScale: new T.Vector2(1.4, 1.4),
   });
+  const footprint = { value: 2 };
   const impact = { value: new T.Vector2(1e6, 1e6) };
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { impact, rockTex: { value: stone }, valleyTex: { value: aerial } });
+    Object.assign(shader.uniforms, { impact, footprint, rockTex: { value: stone }, valleyTex: { value: aerial } });
     shader.vertexShader =
       'attribute float sunMask; varying vec3 coord; varying float slope, sunlit;\n' +
       shader.vertexShader.replace(
@@ -99,7 +100,7 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
         '#include <begin_vertex>\ncoord=position; slope=normal.y; sunlit=sunMask;',
       );
     shader.fragmentShader =
-      'uniform vec2 impact; uniform sampler2D rockTex, valleyTex; varying vec3 coord; varying float slope, sunlit;\n' +
+      'uniform float footprint; uniform vec2 impact; uniform sampler2D rockTex, valleyTex; varying vec3 coord; varying float slope, sunlit;\n' +
       shader.fragmentShader
         .replace(
           '#include <map_fragment>',
@@ -163,7 +164,10 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
       diffuseColor.rgb*=mix(shade,vec3(1.),sunlit)*(1.-.44*cloudShade);
       diffuseColor.rgb*=vec3(.86,.68,.54);
       diffuseColor.rgb*=.6+.4*smoothstep(.06,.8,slope);
-      diffuseColor.rgb*=.45+.55*smoothstep(2.2,3.35,distance(coord.xz,vec2(0.,5.5)));
+      // Match the contact shadow to the chamfered foundation of each mount.
+      vec2 padXZ=abs(coord.xz-vec2(0.,5.5));
+      float margin=max(max(padXZ.x,padXZ.y)-footprint,(padXZ.x+padXZ.y-1.48*footprint)*.707);
+      diffuseColor.rgb*=(.29+.71*smoothstep(.04,.39,margin))*(.71+.29*smoothstep(.04,1.15,margin));
     `,
         )
         .replace(
@@ -188,6 +192,7 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
     );
   };
   const land = new T.Group();
+  land.userData.footprint = footprint;
   land.userData.impact = impact.value;
   // Cull the terrain by tile without recomputing normals at the tile edges.
   const cells = 56;

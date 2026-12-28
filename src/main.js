@@ -1411,7 +1411,7 @@ function render() {
       t.mapLabel.style.top = 50 - 50 * p.y + '%';
     }
   }
-  range.draw(rig.mode, latest?.points.at(-1), reducedMotion.matches ? null : state.shots.at(-1), state.paused);
+  range.draw(rig.mode, latest?.points.at(-1), reducedMotion.matches ? null : state.shots.at(-1), state.paused, turretBase.userData.footprint);
 }
 window.__scene = () => ({
   turretChildren: turretBase.children.length,

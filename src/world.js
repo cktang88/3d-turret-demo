@@ -173,7 +173,8 @@ export async function world(renderer, scene, camera) {
     resize(w, h) {
       composer.setSize(w, h);
     },
-    draw(mode, impact, shot, paused) {
+    draw(mode, impact, shot, paused, footprint) {
+      land.userData.footprint.value = footprint;
       const flight = mode === 'follow' ? shot : null;
       shutter.update(lite || paused ? null : flight?.vel, flight);
       const map = mode === 'map';

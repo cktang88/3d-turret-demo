@@ -10,10 +10,10 @@ const olive = coat('#999674'),
   khaki = coat('#bdaa86'),
   sand = coat('#c1ab83'),
   shadow = coat('#535342'),
-  graphite = coat('#595858', 0.63, 0.48),
+  graphite = coat('#66655e', 0.54, 0.56),
   iron = coat('#858482', 0.77, 0.48),
   rim = coat('#b0ac98', 0.56, 0.5),
-  black = coat('#393736', 0.56, 0.81),
+  black = coat('#514f46', 0.51, 0.86),
   concrete = coat('#958871', 0, 0.92);
 const glass = new T.MeshPhysicalMaterial({
   clearcoat:1,clearcoatRoughness:.08,envMapIntensity:2.1,
@@ -149,6 +149,7 @@ function platform(base, light, heavy, atlas) {
   // A chamfered concrete emplacement with tie-down plates at the corners.
   const edge = r + 0.243,
     cut = edge * 0.52;
+  base.userData.footprint = edge;
   hull(base, concrete, [
     [-0.07, edge + 0.09, -edge - 0.09, edge + 0.09, cut],
     [0.22, edge, -edge, edge, cut],
@@ -562,7 +563,7 @@ function armoredStation(g, heavy) {
       for (const z of [lo + 0.072, hi - 0.072])
         for (const y of [0.532, top - 0.485]) {
           disc(g, graphite, x + s * 0.178, y, z, 0.034, 0.013, 12).rotation.z = Math.PI / 2;
-          disc(g, polished, x + s * 0.192, y, z, 0.026, 0.024, 6).rotation.z = Math.PI / 2;
+          disc(g, olive, x + s * 0.192, y, z, 0.026, 0.024, 6).rotation.z = Math.PI / 2;
         }
       const center = (lo + hi) / 2;
       // Thin weld and worn cap on each panel catch the low backlight.
@@ -571,7 +572,7 @@ function armoredStation(g, heavy) {
       for (const u of [-1, 1]) {
         const bracket = center + u * 0.134;
         box(g, shadow, x + s * 0.066, top - 0.219, bracket, 0.109, 0.138, 0.064, 0.008).rotation.z = s * 0.38;
-        disc(g, polished, x + s * 0.124, top - 0.215, bracket, 0.023, 0.032, 6).rotation.z = Math.PI / 2;
+        disc(g, olive, x + s * 0.124, top - 0.215, bracket, 0.023, 0.032, 6).rotation.z = Math.PI / 2;
       }
       rod(
         g,
@@ -726,7 +727,7 @@ function atlasStation(g) {
     }
     for (const side of [-1, 1]) {
       for (const h of [0.912, 1.387])
-        disc(g, polished, x + side * 0.436, h, -2.355, 0.037, 0.046, 6).rotation.x = Math.PI / 2;
+        disc(g, sand, x + side * 0.436, h, -2.355, 0.037, 0.046, 6).rotation.x = Math.PI / 2;
       const xx = x + side * 0.398;
       rod(g, shadow, 0.033, [xx, 1.449, -2.17], [xx, 1.615, -2.144], [xx, 2.261, -1.462], [xx, 2.373, -1.006]);
     }
@@ -758,7 +759,7 @@ function atlasStation(g) {
       const a = (i * Math.PI) / 6;
       disc(
         g,
-        polished,
+        khaki,
         2.565 * s,
         1.196 + 0.404 * Math.cos(a),
         -0.923 + 0.404 * Math.sin(a),
