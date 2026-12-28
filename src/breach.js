@@ -29,7 +29,7 @@ function split(poly, planes, emit) {
 function distance([x, y, z, d], v) {
   return x * v[0] + y * v[1] + z * v[2] + d;
 }
-function clipMesh(mesh, entry, axis, length, radius, through, seed) {
+function clipMesh(mesh, entry, axis, length, radius, through, seed, dent) {
   const source = mesh.geometry;
   const inv = mesh.matrixWorld.clone().invert();
   const start = entry.clone().applyMatrix4(inv);
@@ -96,21 +96,24 @@ function clipMesh(mesh, entry, axis, length, radius, through, seed) {
       face(tri);
       continue;
     }
-    const ring = split(tri, outer, face);
-    if (!ring.length) continue;
+    const scraps=[];
+    const ring = split(tri, outer, poly=>scraps.push(poly));
+    if (!ring.length){ face(tri); continue; }
+    for(const poly of scraps)face(poly);
     changed = true;
     const hole = split(ring, planes, (p) => face(p, 0.23 + 0.21 * Math.abs(Math.sin(p[0][0] * 13 + p[0][1] * 9))));
-    // Turn the cut edge inward to reveal thickness. Leave the centre open.
-    for (let k = 0; k < hole.length; k++) {
-      const a = hole[k],
-        b = hole[(k + 1) % hole.length];
-      if (!planes.slice(2).some((p) => Math.abs(distance(p, a)) + Math.abs(distance(p, b)) < 1e-5)) continue;
       const inset = (v) => {
         const q = v.slice(),
           depth = Math.min(0.24, radius * 0.32) * (0.75 + 0.25 * Math.sin(v[0] * 29 + v[1] * 31));
         for (let j = 0; j < 3; j++) q[j] -= depth * v[j + 3];
         return q;
       };
+    if(dent)face(hole.map(inset),.1);
+    // Turn the cut edge inward to reveal thickness. Leave the centre open.
+    for (let k = 0; k < hole.length; k++) {
+      const a = hole[k],
+        b = hole[(k + 1) % hole.length];
+      if (!planes.slice(2).some((p) => Math.abs(distance(p, a)) + Math.abs(distance(p, b)) < 1e-5)) continue;
       face([a, b, inset(b), inset(a)], 0.57);
     }
   }
@@ -135,7 +138,7 @@ function clipMesh(mesh, entry, axis, length, radius, through, seed) {
 
 // Read the far surface before removing it, so exit dust starts at the wall.
 // The length and flare are visual parameters for these fictional targets.
-export function breach(target, entry, velocity, radius, through) {
+export function breach(target, entry, velocity, radius, through, dent=false) {
   const axis = velocity.clone().normalize();
   const reach = target.bounds.getSize(new T.Vector3()).length() + 1;
   const length = through ? reach : Math.min(reach, radius * 1.4);
@@ -156,7 +159,7 @@ export function breach(target, entry, velocity, radius, through) {
         exit ? length - ray.ray.origin.distanceTo(exit) + radius : length,
         radius,
         through,
-        seed,
+        seed,dent,
       );
   });
   return exit ?? null;

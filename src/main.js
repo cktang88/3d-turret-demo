@@ -1,4 +1,6 @@
-import { scorchMarks } from './scorch.js';
+import { breach } from './breach.js';
+import { damageVehicle,updateVehicle } from './vehicle-damage.js';
+import { damageBuilding,updateBuilding } from './building-damage.js';
 import { adjustAim } from './aim-input.js';
 import { vehicle } from './range-vehicles.js';
 import { building } from './range-buildings.js';
@@ -99,20 +101,17 @@ function rebuildBarrel() {
   muzzleLocal.set(0, 0, -0.6 - length - 0.18);
 }
 
-const targets = specs.map((spec, id) => {
+function makeTarget(spec,id){
   const mobile = ['tank', 'carrier'].includes(spec.kind);
   const group = mobile ? vehicle(spec.kind) : building(spec.kind);
   group.position.set(spec.x, 0, spec.z);
   group.rotation.y = -spec.az;
   scene.add(group);
   group.updateMatrixWorld(true);
-  const colors = new Map();
-  group.traverse((o) => {
-    if (o.material?.color) colors.set(o.material, o.material.color.clone());
-  });
   const bounds = new THREE.Box3().setFromObject(group);
-  return { ...spec, id, group, mobile, bounds, colors, maxHp: spec.hp, alive: true };
-});
+  return { ...spec,id,group,mobile,bounds,maxHp:spec.hp,alive:true,damaged:false };
+}
+const targets=specs.map(makeTarget);
 scene.add(sunlight.target);
 let shadowFocus;
 function focusShadows(target) {
@@ -180,7 +179,7 @@ const range = await world(renderer, scene, camera);
 const targetList = document.querySelector('#target-list');
 const rig = createCameraRig(camera);
 const blasts = createBlast(scene);
-const scorch = scorchMarks(scene);
+let impactReview;
 const craters = range.craters;
 const sites = [];
 const trace = createTrace(scene);
@@ -217,10 +216,26 @@ function inspectTarget(target) {
   rig.setMode('impact', {
     pos,
     vel: new THREE.Vector3(Math.sin(target.az), 0, -Math.cos(target.az)),
-    scale: target.kind === 'tower' ? 0.38 : target.radius * 0.016,
+    scale: target.kind === 'tower' ? 0.38 : target.radius * (target.alive?.016:.022),
     inspection: { target, label },
   });
 }
+$('wreck-view').onclick=()=>{
+ $('report').close();
+ inspectTarget(impactReview.target);
+};
+function inspectBreach(back){
+ $('report').close();
+ setWorkshop(false);
+ state.impactHold=state.plotHold=state.followDelay=0;
+ const {target,exit,point,velocity,radius,outcome}=impactReview;
+ const pos=back?exit:point;
+ const vel=velocity.clone().multiplyScalar(back?-1:1);
+ const label=target.name+' · '+(back?'EXIT':outcome==='STOPPED'?'CONTACT':'ENTRY');
+ rig.setMode('impact',{pos,vel,scale:Math.max(target.mobile?.034:.065,radius*.069),inspection:{target,label,breach:true}});
+}
+$('entry-view').onclick=()=>inspectBreach(false);
+$('exit-view').onclick=()=>inspectBreach(true);
 function nextTarget() {
   for (let offset = 1; offset <= targets.length; offset++) {
     const id = (state.selected + offset) % targets.length;
@@ -558,19 +573,18 @@ function updateCases(dt) {
     }
   }
 }
-function scatterTarget(target) {
-  const center = targetCenter(target);
+function scatterTarget(target,center) {
   for (let i = 0; i < 19; i++) {
-    const size = (target.mobile ? 0.48 : 2.2) * (0.18 + Math.random());
+    const size = (target.mobile ? 0.26 : .65) * (0.18 + Math.random());
     const mesh = new THREE.Mesh(
       new THREE.BoxGeometry(size, size * 0.16, size * 0.47),
       mat(i % 2 ? 0x332d28 : 0x765843, 0.55, 0.78),
     );
     mesh.castShadow = true;
     mesh.position.set(
-      center.x + (Math.random() - 0.5) * target.radius,
-      center.y * (0.6 + Math.random()),
-      center.z + (Math.random() - 0.5) * target.radius * 0.5,
+      center.x + (Math.random() - 0.5) * 2,
+      Math.max(.3,center.y+Math.random()-.5),
+      center.z + (Math.random() - 0.5) * 2,
     );
     scene.add(mesh);
     const body = physics.createRigidBody(
@@ -587,17 +601,23 @@ function scatterTarget(target) {
     state.debris.push({ mesh, body });
   }
 }
-function hit(target, damage) {
-  if (!target?.alive || damage <= 0) return;
-  target.hp = Math.max(0, target.hp - damage);
-  for (const [m, color] of target.colors)
-    m.color.copy(color).multiplyScalar(0.15 + (0.85 * target.hp) / target.maxHp);
+function hit(target, damage,point) {
+  if(damage<=0)return;
+  const alive=target.alive;
+  target.hp=Math.max(0,target.hp-damage);
+  const localPoint=target.group.worldToLocal(point.clone());
+  const severity=Math.min(1,damage/target.maxHp);
+  target.damaged=true;
+  const damageModel=target.mobile?damageVehicle:damageBuilding;
+  damageModel(target,localPoint,severity,target.hp===0);
+  target.bounds.setFromObject(target.group);
+  if(!alive)return;
   state.hits++;
   state.score += target.hp === 0 ? 150 : 40;
   if (target.hp === 0) {
     target.alive = false;
 
-    scatterTarget(target);
+    scatterTarget(target,point);
     announce(`${target.name} CLEARED +150`);
     if (target.id === state.selected) nextTarget();
     if (targets.every((item) => !item.alive)) announce('RANGE CLEARED · RESET TO PLAY AGAIN');
@@ -641,9 +661,13 @@ function resolveSurface(shot, contact) {
       : r.pen >= armor
         ? 'BREACHED'
         : 'STOPPED';
-  hit(target, B.kineticDamage(r.energyJ, r.pen, armor) * (r.pen >= armor ? 1 : 0.45));
-  scorch.add(contact, Math.min(4, shot.caliber * (shot.mode === 'burst' ? 0.018 : 0.011)));
-  shot.strike = { target, outcome, speed };
+  const velocity=new THREE.Vector3().copy(shot.vel);
+  const dent=outcome==='STOPPED';
+  const radius=THREE.MathUtils.clamp(shot.caliber*(target.mobile?.0038:.009)*(shot.mode==='burst'?1.6:1),.11,target.mobile?.85:3.2);
+  const exit=breach(target,point,velocity,radius,through,dent);
+  const damage=B.kineticDamage(r.energyJ,r.pen,armor)*(through?.48:dent?.45:1);
+  hit(target,damage,point);
+  shot.strike={target,outcome,speed,point,exit,velocity,radius};
   if (!through) return false;
   const vel = new THREE.Vector3().copy(shot.vel);
   const style = impactStyle(shot.caliber, shot.mode, vel, normal);
@@ -652,6 +676,8 @@ function resolveSurface(shot, contact) {
     surface: true,
     scale: style.scale * 0.42,
   });
+  if(exit&&exit.y>range.height(exit.x,exit.z)+.05)
+    blasts.impact(exit,range.height(exit.x,exit.z),vel,{...style,surface:true,scale:style.scale*.32});
   sound.hit(style.scale * 0.55, shot === latest);
   (shot.passed ??= new Set()).add(target);
   for (const axis of ['x', 'y', 'z']) shot.vel[axis] *= 0.62;
@@ -688,7 +714,7 @@ function finishShot(shot, contact) {
       const d = other.bounds.distanceToPoint(pos);
       const damage = (B.splashDamage(shot.caliber, d) * 8) / B.PHYS.ARMOR[other.tier];
       if (damage > 0) {
-        hit(other, damage);
+        hit(other, damage,other.bounds.clampPoint(pos,new THREE.Vector3()));
         report.hit = true;
         report.outcome = 'SPLASH';
         target = other;
@@ -722,6 +748,7 @@ function finishShot(shot, contact) {
   sound.hit(style.scale, shot === latest);
   if (shot === latest) {
     report.groundAngle = earth ? Math.round(style.angle) : null;
+    impactReview=shot.strike??(report.hit?{target}:null);
     state.report = report;
     state.followDelay = 0;
     state.impactHold = 5.4 + style.duration;
@@ -743,15 +770,21 @@ function removeShot(index) {
 function reset() {
   state.trigger = state.fallback = false;
   targets.forEach((target) => {
-    target.hp = target.maxHp;
-    target.alive = true;
-    for (const [m, color] of target.colors) m.color.copy(color);
-    target.group.visible = true;
+    if(!target.damaged)return;
+    const materials=new Set();
+    target.group.traverse(child=>{
+      child.geometry?.dispose();
+      if(child.material)materials.add(child.material);
+    });
+    materials.forEach(m=>m.dispose());
+    scene.remove(target.group);
+    Object.assign(target,makeTarget(specs[target.id],target.id));
   });
+  impactReview=null;
   while (state.shots.length) removeShot(state.shots.length - 1);
   blasts.clear();
   craters.clear();
-  scorch.clear();
+
   sites.length = 0;
   $('crater-list').replaceChildren();
   $('crater-review').hidden = true;
@@ -845,6 +878,9 @@ function refreshReport() {
   const el = document.querySelector('#shot-report');
   const r = state.report;
   $('report-btn').hidden = !r;
+  $('damage-review').hidden=!impactReview;
+  $('entry-view').hidden=!impactReview?.point;
+  $('exit-view').hidden=!impactReview?.exit;
   if (refreshReport.last === r) return;
   refreshReport.last = r;
   if (!r) {
@@ -1374,6 +1410,15 @@ function update(dt) {
   const fxDt = muzzleTime ? dt * 0.13 : dt;
   range.fx.update(fxDt, B.PHYS.WIND);
   blasts.update(fxDt, B.PHYS.WIND);
+  for(const target of targets){
+    if(!target.damaged)continue;
+    if(target.mobile){updateVehicle(target,dt);continue}
+    const dust=updateBuilding(target,dt);
+    if(dust){
+     for(const p of dust.slice(0,3))blasts.collapse(target.group.localToWorld(p.clone()),target.kind==='tower'?1.35:.9);
+    }
+    target.bounds.setFromObject(target.group);
+  }
   if (stepService(state, dt)) {
     state.rounds = state.magazine;
     rebuildStats();
