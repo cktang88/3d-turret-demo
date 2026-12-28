@@ -13,18 +13,34 @@ export function shellProfile(mode, caliber = 60) {
   const [min, name, ratio, base, shoulder, bands, paint] = families.findLast(
     ([threshold]) => caliber >= threshold,
   );
-  const burst = mode === 'burst';
-  const aspect = ratio - (burst ? 0.52 : 0);
+  if (mode === 'sabot') {
+    return {
+      name,
+      aspect: 4.5 + ratio * 0.1,
+      dart: true,
+      burst: false,
+      heel: 0.31 + 0.025 * bands,
+      shoulder: 0.77 + shoulder * 0.3,
+      bands: 0,
+      paint: '#a5a293',
+      stencil: caliber + ' MM',
+      code: name.toUpperCase() + ' / DART',
+    };
+  }
+  const airburst = mode === 'airburst';
+  const burst = mode === 'burst' || airburst;
+  const aspect = ratio - (airburst ? 0.19 : burst ? 0.52 : 0);
   return {
     name,
     aspect,
+    airburst,
     burst,
     heel: burst ? Math.min(1.14, base + 0.09) : base,
     shoulder: shoulder + (burst ? 0.24 : 0),
     bands,
     bandHeight: 0.17 + 0.13 * bands + (min === 0 ? -0.13 : 0),
-    paint: burst ? '#925d41' : paint,
+    paint: airburst ? '#898454' : burst ? '#925d41' : paint,
     stencil: caliber + ' MM',
-    code: name.toUpperCase() + (burst ? ' / B' : ' / F'),
+    code: name.toUpperCase() + (airburst ? ' / AIR' : burst ? ' / B' : ' / F'),
   };
 }

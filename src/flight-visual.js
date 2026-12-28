@@ -48,6 +48,13 @@ function finish(ctx, w, h) {
 
 function paintRound(ctx, w, h, profile) {
   ctx.drawImage(wear.image, 0, 0);
+  if (profile.airburst) {
+    // Alternating registration marks are visible from the trailing camera.
+    ctx.fillStyle = '#fdf7dc';
+    ctx.fillRect(0, 558, w, 43);
+    ctx.fillStyle = '#1b1914';
+    for (let i = 0; i < 32; i++) ctx.fillRect(i * 32, 558, 16, i % 4 === 0 ? 43 : 25);
+  }
   ctx.fillStyle = '#161914';
   ctx.globalAlpha = 0.92;
   ctx.textAlign = 'center';
@@ -103,7 +110,7 @@ export function createShell(mode, caliber = 60) {
   alloy.map = alloy.bumpMap = scoring;
   alloy.bumpScale = 0.022;
   const graphite = standard('#282828', 0.65, 0.41);
-  const stripe = standard(profile.burst ? '#e2ca91' : '#ce9a45', 0.27, 0.59);
+  const stripe = standard(profile.airburst ? '#ffc633' : profile.burst ? '#e2ca91' : '#ce9a45', 0.27, 0.59);
   stripe.map = wear;
   // All profiles run from the recessed base toward the nose, along local -Z.
   function turn(material, profile) {
@@ -123,6 +130,66 @@ export function createShell(mode, caliber = 60) {
     group.add(obj);
   }
   const { heel, shoulder, bands, bandHeight, burst } = profile;
+  if (profile.dart) {
+    // The flying dart has a bare shaft and swept vanes. Keep the fin span
+    // inside the same camera envelope as the full-bore rounds.
+    turn(body, [
+      [0.3, -2.52],
+      [0.34, -2.1],
+      [0.34, shoulder],
+      [0.316, shoulder + 0.21],
+    ]);
+    turn(steel, [
+      [0.316, shoulder + 0.21],
+      [0.254, 1.83],
+      [0.068, 2.83],
+      [0, 3],
+    ]);
+    turn(graphite, [
+      [0, -2.96],
+      [0.19, -2.96],
+      [0.23, -3],
+      [heel, -3],
+      [heel + 0.024, -2.72],
+      [0.3, -2.52],
+    ]);
+    turn(alloy, [
+      [heel, -2.94],
+      [heel + 0.03, -2.92],
+      [heel + 0.03, -2.84],
+      [heel, -2.81],
+    ]);
+    for (const y of [-1.62, shoulder - 0.13])
+      turn(stripe, [
+        [0.34, y],
+        [0.35, y + 0.01],
+        [0.35, y + 0.098],
+        [0.34, y + 0.11],
+      ]);
+    const foil = new T.Shape();
+    foil.moveTo(0.27, -2.82);
+    foil.lineTo(1.13, -2.91);
+    foil.lineTo(1.13, -2.62);
+    foil.lineTo(0.44, -1.76);
+    foil.lineTo(0.27, -1.68);
+    foil.closePath();
+    for (let i = 0; i < 5; i++) {
+      const geo = new T.ExtrudeGeometry(foil, {
+        depth: 0.038,
+        bevelThickness: 0.012,
+        bevelSize: 0.012,
+        bevelSegments: 2,
+      });
+      geo
+        .translate(0, 0, -0.019)
+        .rotateX(-Math.PI / 2)
+        .rotateZ((i * Math.PI * 2) / 5);
+      const fin = new T.Mesh(geo, steel);
+      fin.name = 'Swept vane';
+      group.add(fin);
+    }
+    return group;
+  }
   const neck = burst ? 0.42 : 0.29;
   const joint = burst ? 2.43 : 2.27;
   const curve = [
@@ -182,7 +249,30 @@ export function createShell(mode, caliber = 60) {
   if (burst) stripeAt(shoulder - 0.31, 0.047);
   if (profile.bands === 3) stripeAt(shoulder - 0.52, 0.037);
 
-  if (burst) {
+  if (profile.airburst) {
+    stripeAt(shoulder - 0.46, 0.092);
+    turn(graphite, [
+      [neck, joint],
+      [0.456, 2.47],
+      [0.456, 2.65],
+      [0.411, 2.68],
+    ]);
+    turn(stripe, [
+      [0.456, 2.52],
+      [0.461, 2.53],
+      [0.461, 2.61],
+      [0.456, 2.62],
+    ]);
+    const ceramic = standard('#eee1c9', 0.11, 0.32);
+    turn(ceramic, [
+      [0.411, 2.68],
+      [0.372, 2.81],
+      [0.308, 2.91],
+      [0.198, 2.986],
+      [0.116, 3],
+      [0, 3],
+    ]);
+  } else if (burst) {
     // Short, broad cap with a dark collar and flat insert.
     turn(graphite, [
       [neck, joint],
