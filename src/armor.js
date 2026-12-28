@@ -5,71 +5,22 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mountFor } from './mount.js';
 export { turretName } from './mount.js';
 
-// A single deterministic paint finish for all of the painted parts. Coarse
-// stains are followed by scratches, grit and shallow chips in the coating.
-function finish() {
-  let seed = 708;
-  const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-  const c = document.createElement('canvas');
-  c.width = c.height = 768;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#efece3';
-  ctx.fillRect(0, 0, 768, 768);
-  for (let i = 0; i < 86000; i++) {
-    const x = rand() * 768,
-      y = rand() * 768;
-    ctx.fillStyle = rand() < 0.34 ? '#fff' : '#392e21';
-    if (i < 2700) {
-      ctx.globalAlpha = rand() * 0.04;
-      ctx.beginPath();
-      ctx.ellipse(x, y, rand() * 35, rand() * 82, rand() * 0.2, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      ctx.globalAlpha = rand() * 0.48;
-      ctx.fillRect(x, y, 0.3 + rand() * 1.9, i % 55 === 0 ? rand() * 38 : rand() * 2.45);
-    }
-  }
-  // Rain streaks pick up dust below fittings. Broken brush marks simulate
-  // edge scuffs without adding a separate decal draw per panel.
-  for (let i = 0; i < 68; i++) {
-    const x = rand() * 768,
-      y = rand() * 768;
-    const length = rand() * 177 + 16;
-    const gradient = ctx.createLinearGradient(x, y, x, y + length);
-    gradient.addColorStop(0, '#331e11');
-    gradient.addColorStop(1, '#48371e00');
-    ctx.fillStyle = gradient;
-    ctx.globalAlpha = 0.14;
-    ctx.fillRect(x, y, rand() * 5 + 1, length);
-    ctx.fillRect(x - 4, y, rand() * 20 + 4, length * 0.84);
-    ctx.fillStyle = '#ffeed4';
-    ctx.globalAlpha = 0.65;
-    for (let j = 0; j < 11; j++) ctx.fillRect(x + rand() * 29, y + rand() * 4, rand() * 5, rand() * 2);
-  }
-  const map = new T.CanvasTexture(c);
-  map.wrapS = map.wrapT = T.RepeatWrapping;
-  map.anisotropy = 4;
-  map.colorSpace = T.SRGBColorSpace;
-  return map;
-}
-const map = finish();
-function coat(color, metalness = 0.18, roughness = 0.76) {
-  return new T.MeshStandardMaterial({ color, metalness, roughness, map, bumpMap: map, bumpScale: 0.002 });
-}
+import {finish as coat,panelUV} from './surfaces.js';
 const olive = coat('#999674'),
   khaki = coat('#bdaa86'),
   sand = coat('#c1ab83'),
   shadow = coat('#535342'),
-  graphite = coat('#363637', 0.65, 0.56),
+  graphite = coat('#595858', 0.63, 0.48),
   iron = coat('#858482', 0.77, 0.48),
   rim = coat('#b0ac98', 0.56, 0.5),
-  black = coat('#161719', 0.21, 0.83),
+  black = coat('#393736', 0.56, 0.81),
   concrete = coat('#958871', 0, 0.92);
-const glass = new T.MeshStandardMaterial({
+const glass = new T.MeshPhysicalMaterial({
+  clearcoat:1,clearcoatRoughness:.08,envMapIntensity:2.1,
   color: '#123237',
   roughness: 0.13,
   metalness: 0.31,
-  emissive: '#10333f',
+  emissive: '#081617',
 });
 const canvasTan = coat('#b08a5a', 0.02, 0.94);
 const polished = new T.MeshStandardMaterial({
@@ -92,10 +43,10 @@ function part(g, geo, m, x, y, z) {
   return obj;
 }
 function box(g, m, x, y, z, w, h, d, r = 0.012) {
-  return part(g, r ? new RoundedBoxGeometry(w, h, d, 1, r) : new T.BoxGeometry(w, h, d), m, x, y, z);
+  return part(g, r ? new RoundedBoxGeometry(w, h, d, r>=.023?3:1, r) : new T.BoxGeometry(w, h, d), m, x, y, z);
 }
 function disc(g, m, x, y, z, r, h, n = 36, b = r) {
-  return part(g, new T.CylinderGeometry(r, b, h, n), m, x, y, z);
+  return part(g, new T.CylinderGeometry(r, b, h, n>=32 ? Math.max(n,64) : n), m, x, y, z);
 }
 function rod(g, m, r, ...points) {
   const path = new T.CatmullRomCurve3(
@@ -155,6 +106,7 @@ function batch(g) {
     child.updateMatrix();
     const geo = child.geometry.index ? child.geometry.toNonIndexed() : child.geometry;
     geo.applyMatrix4(child.matrix);
+    if(child.material.userData.finish) panelUV(geo,child.material.userData.finish);
     if (!sets.has(child.material)) sets.set(child.material, []);
     sets.get(child.material).push(geo);
     g.remove(child);
@@ -228,6 +180,49 @@ function platform(base, light, heavy, atlas) {
       ).rotation.y = -a;
     }
   }
+  // Segmented dust skirts and lifting shackles on the foundation.
+  for (let j = 0; j < 16; j++) {
+    const angle = ((j + 0.5) * Math.PI) / 8,
+      c = Math.cos(angle),
+      t = Math.sin(angle);
+    const radius = r - 0.115;
+    box(base, j % 2 ? shadow : olive, c * radius, 0.525, t * radius, 0.128, 0.161, radius * 0.337, 0).rotation.y =
+      -angle;
+    box(
+      base,
+      iron,
+      c * (radius + 0.068),
+      0.579,
+      t * (radius + 0.068),
+      0.016,
+      0.018,
+      radius * 0.315,
+      0,
+    ).rotation.y = -angle;
+    for (const u of [-1, 1]) {
+      const q = radius * 0.119 * u;
+      box(
+        base,
+        graphite,
+        c * (radius + 0.088) - t * q,
+        0.512,
+        t * (radius + 0.088) + c * q,
+        0.04,
+        0.097,
+        0.051,
+        0,
+      ).rotation.y = -angle;
+    }
+  }
+  for (const sign of [-1, 1])
+    for (const u of [-1, 1]) {
+      const x = r * 0.458 * u,
+        z = sign * (edge + 0.014);
+      box(base, graphite, x, 0.16, z, 0.229, 0.161, 0.085, 0.012);
+      disc(base, rim, x, 0.218, z + sign * 0.056, 0.035, 0.211, 8).rotation.z = Math.PI / 2;
+      part(base, new T.TorusGeometry(0.077, 0.018, 6, 16), iron, x, 0.143, z + sign * 0.066).rotation.x =
+        sign * -0.34;
+    }
   disc(base, graphite, 0, 0.325, 0, r + 0.07, 0.073, 72);
   disc(base, shadow, 0, 0.396, 0, r - 0.13, 0.109, 72, r - 0.04);
   disc(base, black, 0, 0.51, 0, r - 0.22, 0.17, 72);
@@ -463,6 +458,59 @@ function stowage(g, top, end, heavy) {
 
 // Clipped glacis, tapered appliqué panels and a low roof on the IFV variant.
 // The heavy housing has a long rear bustle and taller, steep-sided armor.
+// Fabricated lamp housing, inset coated lens, rain hood and protective cage.
+function guardedLamp(g, x, y, z, size) {
+  const d = size;
+  box(g, shadow, x, y, z, d * 2.49, d * 2.42, d * 1.45, d * 0.226);
+  for (const [offset, r, mat] of [
+    [0.676, 1.13, graphite],
+    [0.897, 0.929, iron],
+    [1.0, 0.787, black],
+    [1.046, 0.677, glass],
+  ]) {
+    disc(g, mat, x, y, z - offset * d, r * d, 0.234 * d, 18).rotation.x = Math.PI / 2;
+  }
+  box(g, khaki, x, y + 1.26 * d, z - 0.45 * d, d * 2.82, d * 0.234, d * 2.106, 0.008);
+  for (const u of [-1, 1]) {
+    const xx = x + u * d * 0.677;
+    box(g, iron, xx, y, z - 1.377 * d, d * 0.134, d * 2.58, d * 0.162, 0);
+    box(g, polished, x + u * d, y - d, z - 0.855 * d, d * 0.245, d * 0.242, d * 0.194, 0);
+  }
+  box(g, graphite, x, y - 1.238 * d, z - 0.585 * d, d * 2.584, d * 0.26, d * 1.93, 0);
+}
+
+// Nested locking hubs and an articulated spring-loaded keeper.
+function journal(g, s, outer, y, z, r) {
+  for (const [offset, scale, mat] of [
+    [0.02, 1, graphite],
+    [0.061, 0.866, iron],
+    [0.094, 0.62, shadow],
+    [0.135, 0.41, khaki],
+  ]) {
+    disc(g, mat, s * (outer + offset), y, z, r * scale, 0.064, 16).rotation.z = Math.PI / 2;
+  }
+  box(g, graphite, s * (outer + 0.184), y, z, 0.049, r * 0.37, r * 1.35, 0.009).rotation.x = -0.37;
+  disc(g, polished, s * (outer + 0.219), y, z, r * 0.171, 0.045, 6).rotation.z = Math.PI / 2;
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3;
+    disc(
+      g,
+      rim,
+      s * (outer + 0.122),
+      y + r * 0.742 * Math.sin(a),
+      z + r * 0.742 * Math.cos(a),
+      r * 0.111,
+      0.053,
+      6,
+    ).rotation.z = Math.PI / 2;
+  }
+}
+function tiedown(g, x, y, z) {
+  box(g, shadow, x, y, z, 0.208, 0.13, 0.068, 0.011);
+  part(g, new T.TorusGeometry(0.077, 0.017, 6, 18), iron, x, y - 0.046, z + 0.063).rotation.x = -0.32;
+  disc(g, rim, x, y + 0.024, z + 0.043, 0.032, 0.187, 8).rotation.z = Math.PI / 2;
+}
+
 function armoredStation(g, heavy) {
   const side = heavy ? 1.81 : 1.56,
     top = heavy ? 1.91 : 1.382,
@@ -552,6 +600,17 @@ function armoredStation(g, heavy) {
       ).rotation.z = s * 0.33;
     box(g, shadow, s * 0.624, 1.012, -1.579, 0.399, 0.68, 0.5, 0.071);
     box(g, paint, s * 0.646, 1.066, -1.636, 0.367, 0.57, 0.454, 0.045);
+    guardedLamp(g, s * 0.641, 1.082, -1.923, 0.137);
+    const h = (top + 0.018) * 0.5;
+    journal(g, s, side + 0.171, h, -0.722, 0.202);
+    for (const u of [-1, 1]) {
+      box(g, shadow, x + s * 0.236, h, 0.817 + u * 0.233, 0.094, 0.448, 0.049, 0.007);
+      box(g, iron, x + s * 0.292, h + 0.174, 0.817 + u * 0.233, 0.026, 0.064, 0.035, 0);
+    }
+    // Slotted lower cheek beneath the forward covers.
+    box(g, graphite, s * 0.877, 0.465, -1.696, 0.355, 0.213, 0.135, 0.02);
+    for (let j = 0; j < 4; j++) box(g, khaki, s * 0.877, 0.39 + j * 0.052, -1.768, 0.304, 0.023, 0.042, 0);
+    tiedown(g, s * (heavy ? 1.424 : 1.167), 0.722, end - 0.04);
     // Separate dust covers around an asymmetric collar.
     for (let j = 0; j < 3; j++) {
       const a = -0.54 + s * 0.12;
@@ -656,6 +715,34 @@ function atlasStation(g) {
       ],
       x,
     );
+    // Sandwich plates angle around the front shoulder, with a separate
+    // guarded optic mounted on the forward face.
+    box(g, graphite, x, 1.141, -2.192, 1.049, 0.72, 0.181, 0.043);
+    box(g, olive, x, 1.158, -2.292, 0.984, 0.617, 0.111, 0.025);
+    guardedLamp(g, x - s * 0.165, 1.178, -2.404, 0.172);
+    for (let j = 0; j < 4; j++) {
+      box(g, shadow, x + s * 0.228, 0.948 + 0.129 * j, -2.375, 0.247, 0.083, 0.072, 0.008);
+      box(g, rim, x + s * 0.228, 0.976 + 0.129 * j, -2.414, 0.217, 0.013, 0.019, 0);
+    }
+    for (const side of [-1, 1]) {
+      for (const h of [0.912, 1.387])
+        disc(g, polished, x + side * 0.436, h, -2.355, 0.037, 0.046, 6).rotation.x = Math.PI / 2;
+      const xx = x + side * 0.398;
+      rod(g, shadow, 0.033, [xx, 1.449, -2.17], [xx, 1.615, -2.144], [xx, 2.261, -1.462], [xx, 2.373, -1.006]);
+    }
+    // Lines of pressed ribbing interrupt the large front slope.
+    for (let j = 0; j < 4; j++)
+      box(
+        g,
+        j === 0 ? rim : shadow,
+        x,
+        1.622 + j * 0.146,
+        -2.007 + j * 0.157,
+        0.659,
+        0.062,
+        0.101,
+        0.008,
+      ).rotation.x = 0.76;
     // Exposed outer roundels, retaining rim and captive bolts.
     for (const [dx, r, m] of [
       [2.264, 0.747, shadow],
@@ -680,6 +767,18 @@ function atlasStation(g) {
         6,
       ).rotation.z = Math.PI / 2;
     }
+    journal(g, s, 2.657, 1.196, -0.923, 0.207);
+    for (const h of [1.947, 2.041]) {
+      rod(
+        g,
+        h < 2 ? graphite : iron,
+        0.026,
+        [s * 2.226, h, -1.359],
+        [s * 2.364, h, -1.094],
+        [s * 2.357, h, -0.429],
+        [s * 2.231, h, -0.169],
+      );
+    }
     // Segment the long aft flank with independently tapered access covers.
     for (let i = 0; i < 2; i++) {
       const z = 0.345 + i * 0.966;
@@ -694,15 +793,83 @@ function atlasStation(g) {
         ],
         s * 2.268,
       );
+      for (const k of [-1, 1]) {
+        const anchor = z + k * 0.238;
+        box(g, graphite, s * 2.387, 1.761, anchor, 0.135, 0.271, 0.099, 0.009).rotation.z = s * 0.238;
+        disc(g, rim, s * 2.459, 1.751, anchor, 0.036, 0.046, 6).rotation.z = Math.PI / 2;
+        box(g, iron, s * 2.41, 0.763, anchor, 0.105, 0.122, 0.118, 0);
+      }
+      rod(
+        g,
+        iron,
+        0.027,
+        [s * 2.37, 1.883, z - 0.242],
+        [s * 2.449, 1.999, z - 0.216],
+        [s * 2.446, 2.004, z + 0.209],
+        [s * 2.364, 1.887, z + 0.24],
+      );
+      // The dark gasket extends beyond the small bevel of the removable lid.
+      if (i === 0) {
+        box(g, black, s * 2.469, 1.168, z, 0.038, 0.619, 0.719, 0.017);
+        box(g, olive, s * 2.499, 1.168, z, 0.057, 0.563, 0.673, 0.025);
+        for (const dz of [-0.236, 0.236]) {
+          disc(g, shadow, s * 2.529, 1.443, z + dz, 0.041, 0.181, 10).rotation.x = Math.PI / 2;
+          box(g, khaki, s * 2.536, 1.384, z + dz, 0.02, 0.09, 0.097, 0.006);
+          disc(g, khaki, s * 2.537, 0.948, z + dz, 0.022, 0.028, 6).rotation.z = Math.PI / 2;
+        }
+      }
+      box(g, iron, s * 2.474, 1.533, z, 0.018, 0.031, 0.781, 0);
+      box(g, graphite, s * 2.227, 2.119, z, 0.107, 0.047, 0.792, 0.011);
+      box(g, shadow, s * 2.219, 2.176, z, 0.087, 0.089, 0.724, 0.012);
+      for (const dz of [-0.256, 0, 0.256]) {
+        disc(g, khaki, s * 2.272, 2.178, z + dz, 0.026, 0.032, 6).rotation.z = Math.PI / 2;
+      }
       for (const edge of [-1, 1]) {
         box(g, iron, s * 2.46, 1.157, z + edge * 0.377, 0.036, 0.684, 0.032, 0);
         for (const y of [0.866, 1.445])
-          disc(g, polished, s * 2.494, y, z + edge * 0.377, 0.035, 0.049, 6).rotation.z = Math.PI / 2;
+          disc(g, khaki, s * 2.494, y, z + edge * 0.377, 0.028, 0.048, 6).rotation.z = Math.PI / 2;
       }
     }
+    // Raised external service case and wraparound supports on the aft face.
+    box(g, shadow, x, 1.414, 2.22, 0.659, 1.125, 0.201, 0.041);
+    box(g, olive, x, 1.391, 2.339, 0.616, 0.936, 0.12, 0.028);
+    box(g, khaki, x, 1.883, 2.358, 0.674, 0.087, 0.218, 0.01);
+    for (const side of [-1, 1]) {
+      const xx = x + side * 0.211;
+      box(g, graphite, xx, 1.396, 2.421, 0.063, 0.959, 0.054, 0);
+      boxLatch(g, xx, 1.768, 2.457, iron);
+      rod(g, iron, 0.021, [xx, 0.886, 2.189], [xx, 0.877, 2.516], [xx, 1.078, 2.516], [xx, 1.096, 2.433]);
+    }
+    box(g, graphite, x, 1.388, 2.412, 0.291, 0.238, 0.031, 0.007);
+    for (let i = 0; i < 4; i++) box(g, rim, x, 1.314 + i * 0.052, 2.439, 0.253, 0.014, 0.018, 0);
+    tiedown(g, x, 0.753, 2.257);
     box(g, black, s * 2.467, 1.156, 1.31, 0.054, 0.555, 0.626);
     for (let j = 0; j < 6; j++)
       box(g, khaki, s * 2.526, 0.945 + j * 0.086, 1.31, 0.103, 0.043, 0.58, 0).rotation.z = 0.23 * s;
+    for (const u of [-1, 1]) {
+      box(g, iron, s * 2.564, 1.16, 1.31 + u * 0.319, 0.053, 0.646, 0.042, 0);
+      box(g, olive, s * 2.516, 1.16 + u * 0.317, 1.31, 0.142, 0.056, 0.686, 0.008);
+    }
+    // Split the aft chamfer with a second armored conduit and clip blocks.
+    box(g, graphite, s * 2.312, 1.263, 1.876, 0.086, 1.177, 0.108, 0.017);
+    for (const yy of [0.843, 1.48, 1.771]) {
+      box(g, olive, s * 2.357, yy, 1.876, 0.072, 0.083, 0.157, 0.016);
+      disc(g, rim, s * 2.398, yy, 1.876, 0.023, 0.028, 6).rotation.z = Math.PI / 2;
+    }
+    // Steel loop over the rear chamfer, anchored in two distinct saddles.
+    for (const yy of [1.113, 1.762]) {
+      rod(
+        g,
+        graphite,
+        0.032,
+        [s * 2.299, yy, 1.793],
+        [s * 2.418, yy, 2.139],
+        [s * 2.164, yy, 2.391],
+        [s * 1.977, yy, 2.204],
+      );
+    }
+    box(g, iron, s * 2.409, 1.431, 2.128, 0.042, 0.673, 0.043, 0);
+    box(g, iron, s * 2.179, 1.431, 2.384, 0.042, 0.673, 0.043, 0);
     for (const offset of [-0.385, 0.385]) {
       rod(
         g,
@@ -726,7 +893,7 @@ function atlasStation(g) {
       [s * 1.784, 0.893, 2.256],
     );
   }
-  number(g, 3, -2.473, 1.168, 0.345, 0.716);
+  number(g, 3, -2.531, 1.168, 0.345, 0.612);
   sensor(g, -1.571, 2.469, -0.241, olive);
   hatch(g, 0.346, 2.177, 0.88, khaki);
 }
@@ -742,7 +909,7 @@ export function armor(base, head, caliber = 60) {
   batch(head);
 }
 
-export function barrelDetail(group, length, profile, caliber = 60) {
+export function barrelDetail(group, length, profile, caliber = 60, shape = 'taper') {
   const light = caliber < 50,
     heavy = caliber >= 150;
   const atlas = mountFor(caliber).name === 'Atlas';
@@ -764,25 +931,60 @@ export function barrelDetail(group, length, profile, caliber = 60) {
       band(1.192 + i * 0.045, 0.051, w * (0.85 - i * 0.034), i % 2 ? shadow : graphite, w * (0.836 - i * 0.037));
     band(1.54, 0.165, heavy ? radius * 1.79 : radius * 1.68, paint);
   }
-  band(0.6 + length / 2, length, radius * 1.19, graphite, radius);
-  const sleeve = length * 0.41;
-  if (!light) {
-    band(1.22 + sleeve / 2, sleeve, radius * 1.464, paint, radius * 1.28);
-    for (let i = 0; i < 3; i++) band(1.61 + i * sleeve * 0.24, 0.043, radius * (1.51 - i * 0.039), shadow);
+  // Display skins cover the same axis span. Each section is normalized so
+  // short and long barrels retain their silhouette and endpoint.
+  function section(start, stop, from, to, material) {
+    band(0.6 + length * (start + stop) / 2, length * (stop - start), radius * from, material, radius * to);
   }
-  if (heavy) {
-    band(0.6 + length * 0.672, length * 0.136, radius * 1.52, sand);
-    band(0.6 + length * 0.739, 0.089, radius * 1.55, shadow, radius * 1.16);
+  let tip = radius;
+  if (shape === 'straight') {
+    section(0, 1, 1.28, 1.28, paint);
+    for (const k of [0.54, 0.91]) section(k, k + 0.025, 1.31, 1.31, graphite);
+    section(0.94, 0.959, 1.31, 1.31, iron);
+    band(end + 0.076, 0.152, radius * 1.28, graphite);
+  } else if (shape === 'stepped') {
+    section(0, 0.55, 1.69, 1.69, paint);
+    section(0.55, 0.81, 1.32, 1.32, graphite);
+    section(0.81, 1, 0.91, 0.91, iron);
+    section(0.514, 0.55, 1.754, 1.754, shadow);
+    section(0.766, 0.81, 1.379, 1.379, paint);
+    section(0.927, 1, 1.49, 1.49, graphite);
+    band(end + 0.076, 0.152, radius * 1.49, graphite);
+    band(end + 0.108, 0.052, radius * 1.52, iron);
+  } else if (shape === 'light') {
+    section(0, 0.51, 1.13, 0.658, iron);
+    section(0.51, 1, 0.658, 0.655, graphite);
+    for (const k of [0.52, 0.57, 0.62]) section(k, k + 0.018, 0.818, 0.818, paint);
+    tip *= 0.65;
+    band(end + 0.044, 0.216, tip * 1.19, iron);
+  } else {
+    section(0, 1, 1.19, 1, graphite);
+    if (!light) {
+      section(0.25, 0.613, 1.464, 1.28, paint);
+      for (let i = 0; i < 3; i++) band(0.6 + length * (0.32 + i * 0.12), 0.043, radius * (1.51 - i * 0.039), shadow);
+    }
+    if (heavy) {
+      section(0.604, 0.74, 1.52, 1.52, sand);
+      band(0.6 + length * 0.739, 0.089, radius * 1.55, shadow, radius * 1.16);
+    }
+    if (atlas) {
+      for (const k of [0.31, 0.578, 0.826]) band(0.6 + length * k, 0.098, radius * 1.531, oxide);
+      band(end - 0.167, 0.572, radius * 1.347, graphite);
+      band(end - 0.418, 0.068, radius * 1.363, iron);
+    }
+    band(end - 0.258, 0.092, radius * 1.11, iron);
+    band(end - 0.033, 0.337, radius * 1.28, graphite);
+    band(end + 0.13, 0.044, radius * 1.295, iron);
   }
-  if (atlas) {
-    band(0.74, 0.814, radius * 1.567, shadow);
-    for (const k of [0.31, 0.578, 0.826]) band(0.6 + length * k, 0.098, radius * 1.531, oxide);
-    band(end - 0.167, 0.572, radius * 1.347, graphite);
-    band(end - 0.418, 0.068, radius * 1.363, iron);
-  }
-  band(end - 0.258, 0.092, radius * 1.11, iron);
-  band(end - 0.033, 0.337, radius * 1.28, graphite);
-  band(end + 0.13, 0.044, radius * 1.295, iron);
-  band(end + 0.153, 0.012, radius * 0.886, black);
+  // Visible inset at the muzzle when orbiting into the front quarter.
+  part(
+    group,
+    new T.TorusGeometry(tip * 0.998, Math.min(0.02, tip * 0.114), 6, 32),
+    iron,
+    0,
+    0,
+    -end - 0.151,
+  );
+  band(end + 0.153, 0.012, tip * 0.886, black);
   batch(group);
 }
