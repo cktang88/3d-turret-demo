@@ -27,3 +27,18 @@ I sampled the video frames from the 480p Wikimedia Commons versions below, then 
 ## Review checkpoints
 
 The [impact capture tool](tools/impact_review.py) uses cases 0, 3 and 4 for the hangar, depot and tower. Compare the same camera angles before and after each change. Include a view near touchdown, since inspecting the settled pile alone misses the second dust pulse. Check the exposed geometry again once the dust has passed.
+
+## Revised captures
+
+The second comparison showed dust rolling across the hangar perimeter while the roof folded. The tower kept its upper silhouette through the initial tilt, then shed the cab roof and raised a second cloud where the cab landed. The depot retained its far wall after the larger collapse. The smaller hit exposed a remaining issue with the metal canopy rotating upright with the door, so it now comes loose and lands separately.
+
+To repeat the comparison, use the [impact review setup](IMPACT_REVIEW.md) and run the following commands.
+
+```sh
+COLLAPSE=1 python tools/impact_review.py /tmp/collapse 4 0 3 13 5 14
+python tools/collapse_gallery.py /tmp/collapse /tmp/collapse.html
+```
+
+An optional third gallery argument points to a directory of earlier three-frame captures. The new four-frame sequence includes a 2.37-second view of the falling debris. The timing is relative to first contact in the game. The camera switches to inspection for the last frame.
+
+These buildings use procedural motion. Individual blocks carry their cut geometry through the fall, but they can overlap in the pile. Adjacent bricks can still separate in groups of similar size. The footage informed motion and appearance only.

@@ -13,10 +13,19 @@ window.impactCase=(id)=>{
   let seed=7429+id;
   Math.random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)+1)/4294967297;
   reset();
-  const ground=id===6, target=targets[id>=9?2:ground?0:id%6];
+  if (targets.some(t=>!t.alive || t.damaged || t.hp!==t.maxHp || t.group.parent!==scene)
+    || state.shots.length || state.debris.length || state.report || impactReview || craters.count)
+    throw Error('Reset left stale damage');
+  // target index, bore and workshop selection. Case 6 lands on bare ground.
+  const [index,bore,ammo]=[
+    [0,155,'focused'], [1,100,'burst'], [2,155,'focused'],
+    [3,100,'burst'], [4,155,'focused'], [5,155,'focused'],
+    [0,125,'burst'], [1,60,'focused'], [2,40,'focused'],
+    [2,100,'focused'], [2,100,'sabot'], [2,100,'burst'], [2,100,'airburst'],
+    [3,300,'burst'], [5,500,'burst']
+  ][id];
+  const ground=id===6, target=targets[index];
   selectTarget(target.id);
-  const bore=[155,100,155,100,155,155,125,60,40,100,100,100,100][id];
-  const ammo=id>=9?['focused','sabot','burst','airburst'][id-9]:[1,3,6].includes(id)?'burst':'focused';
   document.querySelector('[data-mode="'+ammo+'"]').click();
   fit(bore,4,'semi');
   tickTest(240);
@@ -36,7 +45,9 @@ window.impactCase=(id)=>{
 };
 window.reviewFrame=(n,inspect)=>{
   tickTest(n);
-  if(inspect&&impactReview)inspectTarget(impactReview.target);else if(inspect)rig.setMode("impact",{...sites.at(-1),inspection:sites.at(-1)});
+  if(inspect&&impactReview)inspectTarget(impactReview.target);
+  else if(inspect&&sites.length)rig.setMode("impact",{...sites.at(-1),inspection:sites.at(-1)});
+  else if(inspect)inspectTarget(targets[state.selected]);
   updateCamera(1/60);render();
   return canvas.toDataURL('image/jpeg',.93).split(',')[1];
 };
@@ -49,7 +60,8 @@ with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM', '/usr/bin/chromium'),
                                 args=['--enable-unsafe-swiftshader'])
     p = browser.new_page(viewport={'width':600,'height':360})
-    p.on('pageerror',lambda e:print('ERROR',e))
+    errors = []
+    p.on('pageerror',lambda e:errors.append(str(e)))
     p.on('console',lambda m:print(m.text[:500]) if m.type=='error' else None)
     p.add_init_script('window.requestAnimationFrame=()=>0')
     p.add_init_script('window.WebSocket=class { addEventListener(){} send(){} };')
@@ -61,7 +73,10 @@ with sync_playwright() as pw:
     p.wait_for_function('!!window.impactCase',polling=200,timeout=180000)
     for i in cases:
         print(i,p.evaluate('id=>impactCase(id)',i),flush=True)
-        for j,steps in enumerate([9,58,595]):
-            data=p.evaluate('([n,v])=>reviewFrame(n,v)',[steps,j==2])
+        times = [9,58,75,520] if os.getenv("COLLAPSE") else [9,58,595]
+        for j,steps in enumerate(times):
+            data=p.evaluate('([n,v])=>reviewFrame(n,v)',[steps,j==len(times)-1])
             (folder/f'{i}-{j}.jpg').write_bytes(base64.b64decode(data))
     browser.close()
+    if errors:
+        raise RuntimeError(errors)

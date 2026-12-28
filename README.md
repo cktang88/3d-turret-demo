@@ -67,4 +67,4 @@ Open the target list and choose **Inspect** to orbit any target, including a cle
 - Wall bays lean and fall as they take damage. Roof sections buckle and settle into debris. Vehicle panels can separate, wheels shift, a loose belt folds and the turret can tip. Damage persists until **Reset** or a reload. Ground strikes deform the soil independently.
 - The four buildings and two vehicles are destructible targets. Background scenery remains decorative. Animated sections and fragments may overlap. The game uses fictional resistance tiers, one scored contact per model per shot and procedural collapse animations. It does not solve structural loads or predict real material failure. Automatic aim uses one tenth the angular and velocity variation of manual fire.
 
-See [damage reference photographs and review](DESTRUCTION_REVIEW.md) and [soil and terrain sources](REFERENCES.md).
+See [collapse footage and review](COLLAPSE_REFERENCES.md), [damage reference photographs and review](DESTRUCTION_REVIEW.md) and [soil and terrain sources](REFERENCES.md).
