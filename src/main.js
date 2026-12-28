@@ -1,3 +1,4 @@
+import { scorchMarks } from './scorch.js';
 import { adjustAim } from './aim-input.js';
 import { vehicle } from './range-vehicles.js';
 import { building } from './range-buildings.js';
@@ -179,6 +180,7 @@ const range = await world(renderer, scene, camera);
 const targetList = document.querySelector('#target-list');
 const rig = createCameraRig(camera);
 const blasts = createBlast(scene);
+const scorch = scorchMarks(scene);
 const craters = range.craters;
 const sites = [];
 const trace = createTrace(scene);
@@ -640,7 +642,8 @@ function resolveSurface(shot, contact) {
         ? 'BREACHED'
         : 'STOPPED';
   hit(target, B.kineticDamage(r.energyJ, r.pen, armor) * (r.pen >= armor ? 1 : 0.45));
-  shot.strike = { target, outcome };
+  scorch.add(contact, Math.min(4, shot.caliber * (shot.mode === 'burst' ? 0.018 : 0.011)));
+  shot.strike = { target, outcome, speed };
   if (!through) return false;
   const vel = new THREE.Vector3().copy(shot.vel);
   const style = impactStyle(shot.caliber, shot.mode, vel, normal);
@@ -655,7 +658,7 @@ function resolveSurface(shot, contact) {
   return true;
 }
 function finishShot(shot, contact) {
-  const target = shot.strike?.target ?? targets[shot.targetId];
+  let target = shot.strike?.target ?? targets[shot.targetId];
   const speed = Math.hypot(shot.vel.x, shot.vel.y, shot.vel.z);
   const armor = B.PHYS.ARMOR[target.tier];
   const r = B.impactResult(speed, shot.v0Launch, shot.caliber, shot.mode, armor);
@@ -688,9 +691,11 @@ function finishShot(shot, contact) {
         hit(other, damage);
         report.hit = true;
         report.outcome = 'SPLASH';
+        target = other;
       }
     }
   }
+  report.entryMs = shot.strike ? Math.round(shot.strike.speed) : null;
   report.target = target.name;
   report.tier = target.tier;
   report.integrity = Math.round((100 * target.hp) / target.maxHp);
@@ -702,7 +707,7 @@ function finishShot(shot, contact) {
     2,
     range.height(x, z - 1) - range.height(x, z + 1, z),
   ).normalize();
-  const style = impactStyle(shot.caliber, shot.mode, vel, normal);
+  const style = impactStyle(shot.caliber, shot.mode, vel, contact?.normal ?? normal);
   const earth = !contact && pos.y <= ground + 0.05;
   style.surface = !!contact;
   if (earth) {
@@ -719,7 +724,7 @@ function finishShot(shot, contact) {
     report.groundAngle = earth ? Math.round(style.angle) : null;
     state.report = report;
     state.followDelay = 0;
-    state.impactHold = 2.85 + style.duration;
+    state.impactHold = 5.4 + style.duration;
     if (rig.mode !== 'map' && workshop.hidden) rig.setMode('impact', { pos, vel, scale: style.zoom });
   }
   refreshUI();
@@ -745,6 +750,7 @@ function reset() {
   while (state.shots.length) removeShot(state.shots.length - 1);
   blasts.clear();
   craters.clear();
+  scorch.clear();
   sites.length = 0;
   $('crater-list').replaceChildren();
   $('crater-review').hidden = true;
@@ -856,6 +862,7 @@ function refreshReport() {
     ['ACTUAL RANGE', fmtRange(r.rangeM)],
     ['VACUUM RANGE', fmtRange(r.vacRangeM)],
     ['DEVIATION', `${r.deviationM} m`],
+    ...(r.outcome === 'THROUGH' ? [['ENTRY VELOCITY', r.entryMs + ' m/s']] : []),
     ['IMPACT VELOCITY', `${r.impactMs} m/s`],
     ['GROUND ANGLE', r.groundAngle === null ? 'ABOVE GROUND' : r.groundAngle + '°'],
     ['IMPACT ENERGY', `${r.energyMJ} MJ`],

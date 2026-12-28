@@ -19,6 +19,7 @@ export function firstContact(targets, from, to, passed) {
     ray.far = hit.distance;
     result = {
       target,
+      object: hit.object,
       point: hit.point,
       normal: hit.face.normal.clone().transformDirection(hit.object.matrixWorld),
     };

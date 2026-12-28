@@ -21,7 +21,7 @@ Use a WebGL 2 browser. **Workshop → Graphics** switches between High (ambient 
 - In flight the M readout shows speed relative to the air in Mach units. A supersonic camera cut plays a short flyby crack, and the rushing sound changes with speed.
 - Drag to orbit, use the wheel to zoom and select **Range** to reset the view.
 - Select a map label or open the target name for the full list.
-- Use **WASD** for manual aim. Selecting a target restores automatic aiming.
+- Press **V** to inspect the selected vehicle or building. Tap **WASD** for 1° steps or hold to accelerate. Selecting a target restores automatic aiming.
 - **P** pauses and **M** toggles the map. After impact, open **Shot report** in the footer to inspect the last flight.
 - Open **Workshop** for a live side view. Straight, multi-stage, standard taper and light taper profiles affect mass, traverse, tilt load, heat, cycle time and the charge limit. Expand **Performance data** for details.
 - Choose a preset or choose a feed by bore. Hold **Fire** or **Space** for belt, clip or magazine automatic fire. Semi-auto fires once per press. The engineering display shows effective range and estimated angular spread at the selected target.
@@ -33,7 +33,7 @@ Run `npm test` for simulation and camera tests and `npm run build` to produce th
 ## Simulation
 
 
-This is a game prototype driven by a real-unit ballistics model calibrated against published artillery data. One unit is one meter, targets sit at 6.5 to 28.5 km, and bore plus barrel length derive projectile mass, muzzle velocity, energy, recoil, turret inertia, drive response, reload, heat, and range. Constants are game-tuned and must not be read as real weapon performance.
+This is a game prototype driven by a real-unit ballistics model calibrated against published artillery data. One unit is one meter, targets sit at 1.2 to 28.5 km, and bore plus barrel length derive projectile mass, muzzle velocity, energy, recoil, turret inertia, drive response, reload, heat, and range. Constants are game-tuned and must not be read as real weapon performance.
 
 Rapier simulates the fall and ground contact of pieces from cleared targets. Everything else comes from the systems in `src/sim/`: turret motors accelerate against computed inertia with torque and power limits, shells fly under gravity, Mach-dependent drag with altitude density, and random wind from a fire-control solution, and impacts convert retained velocity into energy, penetration, and splash.
 
@@ -56,3 +56,7 @@ Five visual families have different proportions, base contours and bands. Focuse
 Seeded shrubs, rocks and thorn trees stream around the camera across the range, including on descent and in crater review. The impact renderer uses speed, bore, shot mode and local ground angle to vary the flash, debris, sound and cloud. Every ground hit cuts the terrain and raises a rim. Hits can overlap, and subsequent projectiles collide with the modified surface. Craters stay in the current session until **Reset** or a page reload. Open **Shot report → Ground impacts**, select an impact and choose **Inspect**. Drag to orbit, scroll to zoom and use **Back to range** to return. Air impacts do not dig holes.
 
 The ground blends three offset texture samples and several scales of soil detail. Camera-relative vegetation extends across the basin. See [terrain references](REFERENCES.md#terrain-vegetation-and-air), [vegetation references](VEGETATION_REFERENCES.md) and [flight camera references](AIR_REFERENCES.md).
+
+### Target inspection
+
+Open the target list and choose **Inspect** to orbit a target, including a cleared one. The shot report distinguishes surface contacts from nearby burst damage. Automatic aim groups shots more tightly than manual fire, with one tenth the angular and velocity variation. Focused rounds that clear the game's through-shot threshold continue with reduced speed. A through-shot scores one contact per model, treating its interior as a single obstacle. Scorch marks indicate contact and the terrain deforms where a shot reaches soil. Vehicles and buildings retain their geometry after damage.
