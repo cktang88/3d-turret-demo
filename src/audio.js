@@ -55,8 +55,8 @@ export function createSound() {
       limiter.threshold.value = -10;
       limiter.knee.value = 7;
       limiter.ratio.value = 8;
-      limiter.attack.value = .003;
-      limiter.release.value = .18;
+      limiter.attack.value = 0.003;
+      limiter.release.value = 0.18;
       bus.connect(limiter).connect(ctx.destination);
       adjust();
       const samples = crackSamples(ctx.sampleRate);
@@ -71,13 +71,26 @@ export function createSound() {
   for (const event of ['keydown', 'pointerdown']) window.addEventListener(event, unlock, { capture: true });
   $('sound-test').onclick = async () => {
     const result = $('sound-check');
-    if (paused) { result.textContent = 'Resume the range first'; return; }
-    if (muted || !+volume.value) { result.textContent = 'Muted · raise sound level'; return; }
+    if (paused) {
+      result.textContent = 'Resume the range first';
+      return;
+    }
+    if (muted || !+volume.value) {
+      result.textContent = 'Muted · raise sound level';
+      return;
+    }
     unlock();
-    if (!ctx) { result.textContent = 'Audio unavailable'; return; }
+    if (!ctx) {
+      result.textContent = 'Audio unavailable';
+      return;
+    }
     await ctx.resume().catch(() => {});
-    result.textContent = ctx.state !== 'running' ? 'Audio blocked' :
-      await play('report', 1) ? 'Playing firing sound' : 'Sound failed to load';
+    result.textContent =
+      ctx.state !== 'running'
+        ? 'Audio blocked'
+        : (await play('report', 1))
+          ? 'Playing firing sound'
+          : 'Sound failed to load';
   };
   mute.onclick = () => {
     muted = !muted;

@@ -9,20 +9,22 @@ function rangePlot(targets, selected, limit) {
   const extent = Math.max(limit, ...targets.map((t) => t.rangeM));
   const step = extent > 45000 ? 20000 : 10000;
   const scale = 111 / (Math.ceil(extent / step) * step);
-  const grid = step * scale / 2;
+  const grid = (step * scale) / 2;
   const rings = [];
   for (let m = step; m <= Math.ceil(extent / step) * step; m += step) {
     const r = m * scale;
-    rings.push(`<circle r="${r}"/><text x="-90" y="${3-r}">${m / 1000} km</text>`);
+    rings.push(`<circle r="${r}"/><text x="-90" y="${3 - r}">${m / 1000} km</text>`);
   }
-  const dots = targets.filter((t) => t.alive).map((t) => {
-    const x = t.x * scale;
-    const y = (t.z - 5.5) * scale;
-    return t === selected
-      ? `<path stroke="var(--orange)" d="M0 0L${x} ${y}"/>
+  const dots = targets
+    .filter((t) => t.alive)
+    .map((t) => {
+      const x = t.x * scale;
+      const y = (t.z - 5.5) * scale;
+      return t === selected
+        ? `<path stroke="var(--orange)" d="M0 0L${x} ${y}"/>
          <path transform="translate(${x} ${y})" fill="#151813" stroke="var(--orange)" stroke-width="2" d="M0 -5L5 0 0 5 -5 0Z"/>`
-      : `<circle cx="${x}" cy="${y}" r="2.7" fill="currentColor"/>`;
-  });
+        : `<circle cx="${x}" cy="${y}" r="2.7" fill="currentColor"/>`;
+    });
   return `<svg viewBox="0 0 192 134" aria-hidden="true">
     <defs><pattern id="eng-grid" width="${grid}" height="${grid}" patternUnits="userSpaceOnUse">
       <path d="M0 ${grid}V0H${grid}" fill="none" stroke="currentColor" stroke-opacity=".2"/>
@@ -69,8 +71,17 @@ export function createTelemetry() {
 
     const selected = targets[state.selected];
     const speed = windSpeed().toFixed(1);
-    const heading = (Math.round(windHeading() * 180 / Math.PI) + 360) % 360;
-    const buildKey = [state.caliber, state.barrel, state.mode, b.speedScale, b.sagRad, b.effectiveRangeM, speed, heading].join('/');
+    const heading = (Math.round((windHeading() * 180) / Math.PI) + 360) % 360;
+    const buildKey = [
+      state.caliber,
+      state.barrel,
+      state.mode,
+      b.speedScale,
+      b.sagRad,
+      b.effectiveRangeM,
+      speed,
+      heading,
+    ].join('/');
     const key = [buildKey, state.selected, ...targets.map((t) => +t.alive)].join('/');
     if (key === lastKey) return;
     lastKey = key;

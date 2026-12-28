@@ -22,7 +22,8 @@ export function setup() {
     el.insertAdjacentHTML('afterbegin', icon(el.dataset.icon));
     if (el.title) el.setAttribute('aria-label', el.title);
   }
-  for (const btn of document.querySelectorAll('[data-open]:not([data-workshop])')) btn.onclick = () => $(btn.dataset.open).showModal();
+  for (const btn of document.querySelectorAll('[data-open]:not([data-workshop])'))
+    btn.onclick = () => $(btn.dataset.open).showModal();
   for (const dialog of document.querySelectorAll('dialog')) {
     dialog.insertAdjacentHTML('afterbegin', '<button class="close" aria-label="Close">×</button>');
     dialog.onclick = (e) => {

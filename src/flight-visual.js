@@ -14,7 +14,7 @@ function canvasTexture(width, height, paint) {
 }
 
 // Share the surface finish across every round.
-let wear,scoring;
+let wear, scoring;
 function finish(ctx, w, h) {
   ctx.fillStyle = '#d1d1ce';
   ctx.fillRect(0, 0, w, h);
@@ -30,19 +30,20 @@ function finish(ctx, w, h) {
   }
   // Abrasion at the bearing surface, gas staining concentrated at the heel.
   ctx.globalAlpha = 1;
-  const gradient=ctx.createLinearGradient(0,h*.58,0,h);
-  gradient.addColorStop(0,'#261f1700');
-  gradient.addColorStop(.48,'#32241955');
-  gradient.addColorStop(1,'#181510ef');
-  ctx.fillStyle=gradient;
-  ctx.fillRect(0,0,w,h);
-  for(let i=0;i<6000;i++){
-    const x=Math.random()*w,y=h*(.35+.65*Math.random());
-    ctx.fillStyle=i%4?'#211811':'#fff5dc';
-    ctx.globalAlpha=Math.random()*.44;
-    ctx.fillRect(x,y,1+Math.random()*3,Math.random()**4*74+2);
+  const gradient = ctx.createLinearGradient(0, h * 0.58, 0, h);
+  gradient.addColorStop(0, '#261f1700');
+  gradient.addColorStop(0.48, '#32241955');
+  gradient.addColorStop(1, '#181510ef');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 6000; i++) {
+    const x = Math.random() * w,
+      y = h * (0.35 + 0.65 * Math.random());
+    ctx.fillStyle = i % 4 ? '#211811' : '#fff5dc';
+    ctx.globalAlpha = Math.random() * 0.44;
+    ctx.fillRect(x, y, 1 + Math.random() * 3, Math.random() ** 4 * 74 + 2);
   }
-  ctx.globalAlpha=.79;
+  ctx.globalAlpha = 0.79;
   for (let i = 0; i < 4; i++) {
     const x = 22 + i * 256;
     ctx.fillStyle = '#343029';
@@ -57,18 +58,22 @@ export function createShell(mode) {
   wear ??= canvasTexture(1024, 768, finish);
 
   // Engraved driving band. Wrap an integer number of diagonal impressions.
-  scoring ??= canvasTexture(1536,128,(ctx,w,h)=>{
-    ctx.fillStyle='#b2a08a';ctx.fillRect(0,0,w,h);
-    ctx.transform(1,0,.28,1,0,0);
-    for(let x=-48;x<w;x+=48){
-      ctx.fillStyle='#554638';ctx.fillRect(x,0,19,h);
-      ctx.fillStyle='#ffebca';ctx.fillRect(x+19,0,3,h);
-      ctx.fillStyle='#29211b';ctx.fillRect(x,0,3,h);
+  scoring ??= canvasTexture(1536, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#b2a08a';
+    ctx.fillRect(0, 0, w, h);
+    ctx.transform(1, 0, 0.28, 1, 0, 0);
+    for (let x = -48; x < w; x += 48) {
+      ctx.fillStyle = '#554638';
+      ctx.fillRect(x, 0, 19, h);
+      ctx.fillStyle = '#ffebca';
+      ctx.fillRect(x + 19, 0, 3, h);
+      ctx.fillStyle = '#29211b';
+      ctx.fillRect(x, 0, 3, h);
     }
-    for(let i=0;i<6200;i++){
-      ctx.globalAlpha=Math.random()*.45;
-      ctx.fillStyle=i%2?'#231f1a':'#eedabf';
-      ctx.fillRect(Math.random()*(w+48)-48,Math.random()*h,1,Math.random()*55);
+    for (let i = 0; i < 6200; i++) {
+      ctx.globalAlpha = Math.random() * 0.45;
+      ctx.fillStyle = i % 2 ? '#231f1a' : '#eedabf';
+      ctx.fillRect(Math.random() * (w + 48) - 48, Math.random() * h, 1, Math.random() * 55);
     }
   });
   const group = new T.Group();
@@ -78,18 +83,23 @@ export function createShell(mode) {
   casing.bumpMap = wear;
   casing.bumpScale = 0.009;
   const steel = standard('#59585a', 0.85, 0.29);
-  const alloy = standard('#e89c5d', .68, .44);
-  alloy.map=alloy.bumpMap=scoring;alloy.bumpScale=.022;
+  const alloy = standard('#e89c5d', 0.68, 0.44);
+  alloy.map = alloy.bumpMap = scoring;
+  alloy.bumpScale = 0.022;
   const graphite = standard('#282828', 0.65, 0.41);
   const stripe = standard('#efb950', 0.27, 0.59);
-  stripe.map=wear;
+  stripe.map = wear;
   // All profiles run from the recessed base toward the nose, along local -Z.
   function turn(material, profile) {
     const points = profile.map(([radius, y]) => new T.Vector2(radius, y));
     const geo = new T.LatheGeometry(points, 72);
     // Preserve the paint spacing across tight bevels and along the curved nose.
     const uv = geo.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setY(i, material===alloy?(points[i%points.length].y+2.22)/.55:0.5 + points[i % points.length].y / 6);
+    for (let i = 0; i < uv.count; i++)
+      uv.setY(
+        i,
+        material === alloy ? (points[i % points.length].y + 2.22) / 0.55 : 0.5 + points[i % points.length].y / 6,
+      );
     const obj = new T.Mesh(geo, material);
     obj.rotation.x = -Math.PI / 2;
     group.add(obj);
@@ -119,7 +129,7 @@ export function createShell(mode) {
     ]);
   }
   ring(graphite, -2.245, 1.178, 0.59);
-  ring(alloy,-2.215,1.206,.52);
+  ring(alloy, -2.215, 1.206, 0.52);
   ring(stripe, 0.21, 1.158, 0.2, 0.008);
   ring(stripe, 0.45, 1.158, 0.05, 0.008);
   ring(steel, 0.64, 1.16, 0.076, 0.012);
@@ -144,7 +154,12 @@ export function createShell(mode) {
     [0.953, -2.63],
     [0.936, -2.6],
   ]);
-  turn(graphite, [[.575,-3],[.586,-3.01],[.785,-3.01],[.8,-3]]);
+  turn(graphite, [
+    [0.575, -3],
+    [0.586, -3.01],
+    [0.785, -3.01],
+    [0.8, -3],
+  ]);
   return group;
 }
 
@@ -203,18 +218,22 @@ function label(sprite, point, text, accent) {
 
 export function createTrace(scene) {
   // Engraved driving band. Wrap an integer number of diagonal impressions.
-  scoring ??= canvasTexture(1536,128,(ctx,w,h)=>{
-    ctx.fillStyle='#b2a08a';ctx.fillRect(0,0,w,h);
-    ctx.transform(1,0,.28,1,0,0);
-    for(let x=-48;x<w;x+=48){
-      ctx.fillStyle='#554638';ctx.fillRect(x,0,19,h);
-      ctx.fillStyle='#ffebca';ctx.fillRect(x+19,0,3,h);
-      ctx.fillStyle='#29211b';ctx.fillRect(x,0,3,h);
+  scoring ??= canvasTexture(1536, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#b2a08a';
+    ctx.fillRect(0, 0, w, h);
+    ctx.transform(1, 0, 0.28, 1, 0, 0);
+    for (let x = -48; x < w; x += 48) {
+      ctx.fillStyle = '#554638';
+      ctx.fillRect(x, 0, 19, h);
+      ctx.fillStyle = '#ffebca';
+      ctx.fillRect(x + 19, 0, 3, h);
+      ctx.fillStyle = '#29211b';
+      ctx.fillRect(x, 0, 3, h);
     }
-    for(let i=0;i<6200;i++){
-      ctx.globalAlpha=Math.random()*.45;
-      ctx.fillStyle=i%2?'#231f1a':'#eedabf';
-      ctx.fillRect(Math.random()*(w+48)-48,Math.random()*h,1,Math.random()*55);
+    for (let i = 0; i < 6200; i++) {
+      ctx.globalAlpha = Math.random() * 0.45;
+      ctx.fillStyle = i % 2 ? '#231f1a' : '#eedabf';
+      ctx.fillRect(Math.random() * (w + 48) - 48, Math.random() * h, 1, Math.random() * 55);
     }
   });
   const group = new T.Group();

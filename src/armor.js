@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mountFor } from './mount.js';
 export { turretName } from './mount.js';
 
-import {finish as coat,panelUV} from './surfaces.js';
+import { finish as coat, panelUV } from './surfaces.js';
 const olive = coat('#999674'),
   khaki = coat('#bdaa86'),
   sand = coat('#c1ab83'),
@@ -17,7 +17,9 @@ const olive = coat('#999674'),
   concrete = coat('#958871', 0, 0.92);
 const boreLining = new T.MeshBasicMaterial({ color: '#100e0c' });
 const glass = new T.MeshPhysicalMaterial({
-  clearcoat:1,clearcoatRoughness:.08,envMapIntensity:2.1,
+  clearcoat: 1,
+  clearcoatRoughness: 0.08,
+  envMapIntensity: 2.1,
   color: '#123237',
   roughness: 0.13,
   metalness: 0.31,
@@ -44,10 +46,17 @@ function part(g, geo, m, x, y, z) {
   return obj;
 }
 function box(g, m, x, y, z, w, h, d, r = 0.012) {
-  return part(g, r ? new RoundedBoxGeometry(w, h, d, r>=.023?3:1, r) : new T.BoxGeometry(w, h, d), m, x, y, z);
+  return part(
+    g,
+    r ? new RoundedBoxGeometry(w, h, d, r >= 0.023 ? 3 : 1, r) : new T.BoxGeometry(w, h, d),
+    m,
+    x,
+    y,
+    z,
+  );
 }
 function disc(g, m, x, y, z, r, h, n = 36, b = r) {
-  return part(g, new T.CylinderGeometry(r, b, h, n>=32 ? Math.max(n,64) : n), m, x, y, z);
+  return part(g, new T.CylinderGeometry(r, b, h, n >= 32 ? Math.max(n, 64) : n), m, x, y, z);
 }
 function rod(g, m, r, ...points) {
   const path = new T.CatmullRomCurve3(
@@ -107,7 +116,7 @@ function batch(g) {
     child.updateMatrix();
     const geo = child.geometry.index ? child.geometry.toNonIndexed() : child.geometry;
     geo.applyMatrix4(child.matrix);
-    if(child.material.userData.finish) panelUV(geo,child.material.userData.finish);
+    if (child.material.userData.finish) panelUV(geo, child.material.userData.finish);
     if (!sets.has(child.material)) sets.set(child.material, []);
     sets.get(child.material).push(geo);
     g.remove(child);
@@ -923,13 +932,17 @@ export function barrelDetail(group, length, profile, caliber = 60, shape = 'tape
     const half = w / 2;
     const front = Math.max(b, bore * 1.1);
     const back = Math.max(r, bore * 1.1);
-    const bevel = Math.min(.006, w * .09, (front - bore) * .22, (back - bore) * .22);
+    const bevel = Math.min(0.006, w * 0.09, (front - bore) * 0.22, (back - bore) * 0.22);
     const section = [
-      [bore,-half], [front-bevel,-half], [front,-half+bevel],
-      [back,half-bevel], [back-bevel,half], [bore,half]
+      [bore, -half],
+      [front - bevel, -half],
+      [front, -half + bevel],
+      [back, half - bevel],
+      [back - bevel, half],
+      [bore, half],
     ];
-    const points = section.map(([x,y]) => new T.Vector2(x,y));
-    part(group,new T.LatheGeometry(points,72),m,0,0,-z).rotation.x=Math.PI/2;
+    const points = section.map(([x, y]) => new T.Vector2(x, y));
+    part(group, new T.LatheGeometry(points, 72), m, 0, 0, -z).rotation.x = Math.PI / 2;
   }
   const end = 0.6 + length;
   band(0.668, 0.972, radius * 1.82, graphite);
@@ -947,7 +960,7 @@ export function barrelDetail(group, length, profile, caliber = 60, shape = 'tape
   // Display skins cover the same axis span. Each section is normalized so
   // short and long barrels retain their silhouette and endpoint.
   function section(start, stop, from, to, material) {
-    band(0.6 + length * (start + stop) / 2, length * (stop - start), radius * from, material, radius * to);
+    band(0.6 + (length * (start + stop)) / 2, length * (stop - start), radius * from, material, radius * to);
   }
   let tip = radius;
   if (shape === 'straight') {
@@ -974,7 +987,8 @@ export function barrelDetail(group, length, profile, caliber = 60, shape = 'tape
     section(0, 1, 1.19, 1, graphite);
     if (!light) {
       section(0.25, 0.613, 1.464, 1.28, paint);
-      for (let i = 0; i < 3; i++) band(0.6 + length * (0.32 + i * 0.12), 0.043, radius * (1.51 - i * 0.039), shadow);
+      for (let i = 0; i < 3; i++)
+        band(0.6 + length * (0.32 + i * 0.12), 0.043, radius * (1.51 - i * 0.039), shadow);
     }
     if (heavy) {
       section(0.604, 0.74, 1.52, 1.52, sand);
@@ -990,15 +1004,8 @@ export function barrelDetail(group, length, profile, caliber = 60, shape = 'tape
     band(end + 0.13, 0.044, radius * 1.295, iron);
   }
   // Visible inset at the muzzle when orbiting into the front quarter.
-  part(
-    group,
-    new T.TorusGeometry(bore * 1.05, Math.min(.009, bore * .044), 12, 96),
-    iron,
-    0,
-    0,
-    -end - 0.151,
-  );
-  const inner = [new T.Vector2(bore,0),new T.Vector2(bore,-end-.152)];
-  part(group,new T.LatheGeometry(inner,72),boreLining,0,0,0).rotation.x=Math.PI/2;
+  part(group, new T.TorusGeometry(bore * 1.05, Math.min(0.009, bore * 0.044), 12, 96), iron, 0, 0, -end - 0.151);
+  const inner = [new T.Vector2(bore, 0), new T.Vector2(bore, -end - 0.152)];
+  part(group, new T.LatheGeometry(inner, 72), boreLining, 0, 0, 0).rotation.x = Math.PI / 2;
   batch(group);
 }
