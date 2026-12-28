@@ -70,3 +70,29 @@ test('disturbance queries include shadows crossing a cell boundary and clear on 
   ground.clear();
   assert.equal(ground.disturbed(63, -64), false);
 });
+
+test('matching hits create different broken lips, directional shading and removable ejecta', () => {
+  const { land, ground, hit } = fixture();
+  const initial = land.children.length;
+  function rim(x) {
+    return Array.from({ length: 32 }, (_, i) => {
+      const angle = (i * Math.PI) / 16;
+      return ground.height(x + Math.cos(angle) * 3, 8 + Math.sin(angle) * 3.9);
+    });
+  }
+  hit(-32, 8);
+  hit(32, 8);
+  const west = rim(-32);
+  const east = rim(32);
+  assert.ok(Math.max(...west) - Math.min(...west) > 0.18);
+  assert.ok(east.some((height, index) => Math.abs(height - west[index]) > 0.12));
+  const patch = land.children[0].children[0].geometry;
+  const exposure = patch.getAttribute('sunMask').array;
+  assert.ok(exposure.some((value) => value < 0.5));
+  assert.ok(exposure.some((value) => value > 0.95));
+  const stones = land.children.filter((child) => child.isInstancedMesh && child.instanceColor);
+  assert.equal(stones.length, 2);
+  assert.ok(stones.every((mesh) => mesh.count > 20));
+  ground.clear();
+  assert.equal(land.children.length, initial);
+});

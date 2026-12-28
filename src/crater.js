@@ -4,43 +4,174 @@ import Delaunator from 'delaunator';
 const clamp = T.MathUtils.clamp;
 const smooth = T.MathUtils.smoothstep;
 
-// Sample a broken, elongated bowl and a displaced lip in the shot's frame.
-function stamp(point, velocity, { radius, depth, stretch }) {
+// Each stamp has its own angular fracture pattern. Use the same pattern for
+// the broken lip, projected sunlight and the placement of displaced stones.
+function stamp(point, velocity, { radius, depth, stretch }, sequence) {
   const yaw = Math.atan2(velocity.x, velocity.z);
   const c = Math.cos(yaw),
     s = Math.sin(yaw);
   const offset = radius * (stretch - 1) * 0.28;
   const x = point.x + offset * s,
     z = point.z + offset * c;
-  const rx = radius * 1.65 * Math.hypot(c, stretch * s);
-  const rz = radius * 1.65 * Math.hypot(s, stretch * c);
+  const rx = radius * 1.85 * Math.hypot(c, stretch * s);
+  const rz = radius * 1.85 * Math.hypot(s, stretch * c);
+  const seed = Math.floor(x * 239 + z * 979 + sequence * 1297);
+  const phase = seed * 0.126;
+  const cutDepth = Math.max(depth, radius * 0.235);
+  const edge = (a) =>
+    1 +
+    0.084 * Math.sin(3 * a + phase) +
+    0.053 * Math.sin(5 * a - 2 * phase) +
+    0.044 * Math.cos(9 * a + phase * 3) +
+    0.027 * Math.sin(17 * a + phase);
+  const ridge = (a) =>
+    smooth(
+      0.52 * Math.sin(3 * a + phase) +
+        0.32 * Math.cos(8 * a - phase) +
+        0.28 * Math.cos(a - 1.5) +
+        0.21 * Math.sin(a * 15 + phase),
+      -0.52,
+      0.66,
+    );
+
+  // Sample the relief along the local sun direction to shadow the floor.
+  // This works far outside the shadow camera near the turret.
+  const sunU = c + 0.21 * s,
+    sunV = (s - 0.21 * c) / stretch;
+  function relief(u, v, point) {
+    const length = Math.hypot(u, v);
+    if (length >= 1.8) return 0;
+    const angle = Math.atan2(v, u);
+    const r = length / edge(angle);
+    const grain = Math.sin(23 * u + 9 * v + phase) * Math.cos(29 * v - 13 * u - phase);
+    const ridges = ridge(angle);
+    const fracture = Math.cos(angle * 12 + phase + Math.sin(8 * v)) * Math.sin(37 * length + phase);
+    const bowl = 1 - smooth(r, 0.17, 0.94);
+    const wall = smooth(r, 0.18, 0.64) * (1 - smooth(r, 0.64, 1.02));
+    const lip = smooth(r, 0.68, 0.96) * (1 - smooth(r, 0.96, 1.29 + 0.18 * ridges));
+    const rough = 0.045 * grain + 0.055 * fracture;
+    const clump = lip * (0.056 + ridges * (0.34 + 0.08 * grain + 0.105 * fracture));
+    const floor = bowl * (1 + 0.044 * grain) + wall * rough;
+    if (point) {
+      const scar = Math.max(0, floor * 0.63 + wall * 0.45 + 0.09 * grain * bowl);
+      point.scar = point.delta > 0 ? -Math.min(0.95, clump * 1.65) : Math.max(point.scar, scar);
+    }
+    return (clump - floor) * cutDepth;
+  }
   return {
     x,
     z,
     rx,
     rz,
-    step: 2 ** Math.ceil(Math.log2(radius / 11)),
+    radius,
+    stretch,
+    c,
+    s,
+    seed,
+    edge,
+    ridge,
+    step: 2 ** Math.ceil(Math.log2(radius / 16)),
     apply(p) {
       const dx = p.x - x,
         dz = p.z - z;
       const u = (dx * c - dz * s) / radius,
         v = (dx * s + dz * c) / (radius * stretch);
-      const length = Math.hypot(u, v);
-      if (length >= 1.6) return;
-      const angle = Math.atan2(v, u);
-      const r = length * (1 + 0.044 * Math.sin(7 * angle) + 0.032 * Math.cos(13 * angle + radius));
-      const rough = Math.sin(26 * u + 9 * v) * Math.cos(22 * v - u);
-      const bowl = 1 - smooth(r, 0.05, 0.97);
-      const rim = smooth(r, 0.71, 1) * (1 - smooth(r, 1, 1.38));
-      // Repeated impacts compact the floor. A later cut erodes an existing rim.
-      const cut =
-        Math.max(depth, radius * 0.145) * (bowl * (1 + 0.08 * rough) - rim * (0.34 + 0.13 * rough + 0.07 * v));
-      p.delta -= cut / (1 + Math.abs(p.delta) / Math.max(0.35, depth * 2));
-      // Positive values expose dark subsoil. A negative band catches light
-      // on loose spoil, unless a later strike cuts through that ridge.
-      const floor = (0.72 + 0.26 * bowl + 0.06 * rough) * (1 - smooth(r, 0.67, 0.94));
-      const spoil = rim * (0.81 + 0.18 * rough);
-      if (floor > 0 || spoil > 0) p.scar = p.delta > 0 ? -spoil : Math.max(p.scar, floor);
+      const delta = relief(u, v);
+      if (!delta) return;
+      // Old depressions compact. A fresh strike can also remove an older lip.
+      p.delta += delta / (1 + Math.abs(p.delta) / Math.max(0.35, cutDepth * 2));
+      relief(u, v, p);
+      let obstruction = 0;
+      for (let step = 0.095; step < 2.5; step *= 1.55) {
+        const height = relief(u + sunU * step, v + sunV * step);
+        obstruction = Math.max(obstruction, height - delta - 0.3 * step * radius);
+      }
+      p.shade = 1 - 0.78 * smooth(obstruction, 0.015 * radius, 0.13 * radius);
+    },
+  };
+}
+
+// The small fragments are decorative. Contacts and ray queries use only
+// the excavated surface, including where later hits overlap the first cut.
+function scatter(hit, height, land) {
+  let state = hit.seed | 0;
+  const random = () => ((state = (Math.imul(1664525, state) + 1013904223) | 0) >>> 0) / 4294967296;
+  const rock = new T.IcosahedronGeometry(1, 0);
+  const pos = rock.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i),
+      y = pos.getY(i),
+      z = pos.getZ(i);
+    const f = 1 + 0.22 * Math.sin(15 * x + 8 * y + 12 * z);
+    pos.setXYZ(i, x * f, y * f, z * f);
+  }
+  rock.computeVertexNormals();
+  const pieces = [];
+  for (let i = 0; i < 24; i++) {
+    const angle = random() * Math.PI * 2;
+    const ridge = hit.ridge(angle);
+    if (ridge < 0.19 && random() < 0.8) continue;
+    const start = 0.89 + random() * 0.4;
+    const count = 4 + Math.floor(ridge * 10);
+    for (let j = 0; j < count; j++) {
+      const a = angle + (random() - 0.5) * 0.4;
+      const r = hit.edge(a) * (start + random() ** 3 * 0.86 - 0.09);
+      const u = Math.cos(a) * r * hit.radius,
+        v = Math.sin(a) * r * hit.radius * hit.stretch;
+      const x = hit.x + u * hit.c + v * hit.s,
+        z = hit.z - u * hit.s + v * hit.c;
+      const size = (hit.radius * (0.009 + (0.022 + 0.055 * ridge) * random() ** 3)) / Math.max(1, r);
+      pieces.push({ x, z, size, rot: random() * 6.28, h: 0.42 + 0.56 * random(), tone: 0.44 + 0.74 * random() });
+    }
+  }
+  const stones = new T.InstancedMesh(rock, new T.MeshStandardMaterial({ roughness: 1 }), pieces.length);
+  stones.receiveShadow = true;
+  const disk = new T.CircleGeometry(1, 7).rotateX(-Math.PI / 2);
+  const shadow = new T.InstancedMesh(
+    disk,
+    new T.MeshBasicMaterial({ color: 0x301e15, transparent: true, opacity: 0.44, depthWrite: false }),
+    pieces.length,
+  );
+  const obj = new T.Object3D();
+  const tint = new T.Color();
+  for (const mesh of [stones, shadow]) {
+    mesh.raycast = () => {};
+    land.add(mesh);
+  }
+  function settle() {
+    for (let i = 0; i < pieces.length; i++) {
+      const { x, z, size, rot, h, tone } = pieces[i];
+      const y = height(x, z);
+      obj.position.set(x, y + size * h * 0.15, z);
+      obj.rotation.set(h, rot, rot * 0.3);
+      obj.scale.set(size * 1.28, size * h, size * 0.84);
+      obj.updateMatrix();
+      stones.setMatrixAt(i, obj.matrix);
+      stones.setColorAt(i, tint.set(0x865132).multiplyScalar(tone));
+      const riseX = height(x + size, z) - height(x - size, z);
+      const riseZ = height(x, z + size) - height(x, z - size);
+      obj.position.set(x - 0.48 * size, y + 0.012 * size + 0.001, z);
+      obj.rotation.set(Math.atan2(-riseZ, 2 * size), 0, Math.atan2(riseX, 2 * size));
+      obj.scale.set(size * 1.66, 1, size * 1.08);
+      obj.updateMatrix();
+      shadow.setMatrixAt(i, obj.matrix);
+    }
+    for (const mesh of [stones, shadow]) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+    }
+  }
+  settle();
+  return {
+    hit,
+    settle,
+    dispose() {
+      for (const mesh of [stones, shadow]) {
+        land.remove(mesh);
+        mesh.dispose();
+        mesh.material.dispose();
+        mesh.geometry.dispose();
+      }
     },
   };
 }
@@ -80,6 +211,7 @@ function refineCell(tile, i, hit) {
       base: mix(position, 1),
       sun: mix(sunMask),
       normal: [0, 1, 2].map((k) => mix(normal, k)),
+      shade: 1,
       delta: 0,
       scar: 0,
     };
@@ -130,7 +262,7 @@ function rebuild(tile) {
     for (const p of cell.vertices) {
       positions.push(p.x, p.base + p.delta, p.z);
       uv.push(p.x / 4, -p.z / 4);
-      light.push(p.sun);
+      light.push(p.sun * p.shade);
       marks.push(p.scar);
     }
     for (const j of cell.triangles) tile.indices.push(offset + j);
@@ -149,7 +281,7 @@ function rebuild(tile) {
   let n = 0;
   for (const cell of cells.values())
     for (const p of cell.vertices) {
-      if (!p.scar) geo.attributes.normal.setXYZ(n, ...p.normal);
+      if (!p.delta) geo.attributes.normal.setXYZ(n, ...p.normal);
       n++;
     }
   tile.patch.geometry.dispose();
@@ -199,6 +331,7 @@ export function createCrater(land, baseHeight) {
     };
   });
   const modified = new Set();
+  const scatterings = [];
   let count = 0;
   // Index crater footprints separately so foliage queries skip triangulation.
   const bins = new Map();
@@ -224,7 +357,7 @@ export function createCrater(land, baseHeight) {
     return baseHeight(x, z);
   }
   function show(point, velocity, style) {
-    const hit = stamp(point, velocity, style);
+    const hit = stamp(point, velocity, style, count);
     count++;
     for (let i = Math.floor((hit.x - hit.rx) / 64); i <= Math.floor((hit.x + hit.rx) / 64); i++)
       for (let j = Math.floor((hit.z - hit.rz) / 64); j <= Math.floor((hit.z + hit.rz) / 64); j++) {
@@ -248,8 +381,16 @@ export function createCrater(land, baseHeight) {
         for (let col = 0; col < stride - 1; col++) refineCell(tile, row * stride + col, hit);
       rebuild(tile);
     }
+    for (const prior of scatterings) {
+      const area = prior.hit;
+      if (Math.abs(hit.x - area.x) < hit.rx + area.rx && Math.abs(hit.z - area.z) < hit.rz + area.rz)
+        prior.settle();
+    }
+    scatterings.push(scatter(hit, height, land));
   }
   function clear() {
+    for (const prior of scatterings) prior.dispose();
+    scatterings.length = 0;
     for (const tile of modified) {
       tile.mesh.remove(tile.patch);
       tile.patch.geometry.dispose();
