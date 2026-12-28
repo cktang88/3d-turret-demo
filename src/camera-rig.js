@@ -46,6 +46,7 @@ export function createCameraRig(camera) {
   };
   rig.setMode = (mode, ctx) => {
     rig.mode = mode;
+    rig.inspection = ctx?.inspection;
     orbit.yaw = orbit.pitch = 0;
     orbit.zoom = 1;
     elapsed = 0;
@@ -141,13 +142,13 @@ export function createCameraRig(camera) {
         .copy(heading)
         .negate()
         .applyAxisAngle(up, 0.87 + 0.17 * pullback);
-      offset.y = 0.41 + 0.04 * pullback;
+      offset.y = rig.inspection ? 0.95 : 0.41 + 0.04 * pullback;
       turn(offset.normalize()).multiplyScalar(distance);
       offset.y = Math.max(4 - anchor.y, offset.y);
       look.copy(anchor);
-      look.y += (15 + 4 * pullback) * impactScale;
+      if (!rig.inspection) look.y += (15 + 4 * pullback) * impactScale;
       // A short decaying camera kick, analytic so it is independent of frame rate.
-      const kick = Math.exp(-elapsed * 6) * 1.45 * impactScale ** 1.4;
+      const kick = rig.inspection ? 0 : Math.exp(-elapsed * 6) * 1.45 * impactScale ** 1.4;
       look.x += kick * Math.sin(63 * elapsed);
       look.y += kick * Math.cos(51 * elapsed);
     } else if (rig.mode === 'map') {

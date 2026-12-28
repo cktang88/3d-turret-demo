@@ -227,6 +227,7 @@ const targetList = document.querySelector('#target-list');
 const rig = createCameraRig(camera);
 const blasts = createBlast(scene);
 const craters = range.craters;
+const sites = [];
 const trace = createTrace(scene);
 let latest = null;
 
@@ -663,6 +664,14 @@ $('review').onclick = () => {
   $('report').close();
   overview();
 };
+$('inspect').onclick = () => {
+  const site = sites[$('crater-list').selectedIndex];
+  if (!site) return;
+  $('report').close();
+  setWorkshop(false);
+  state.impactHold = state.plotHold = state.followDelay = 0;
+  rig.setMode('impact', { ...site, inspection: site });
+};
 const _hitPos = new THREE.Vector3();
 function finishShot(shot) {
   const target = targets[shot.targetId];
@@ -711,7 +720,14 @@ function finishShot(shot) {
   ).normalize();
   const style = impactStyle(shot.caliber, shot.mode, vel, normal);
   const earth = pos.y <= ground + 0.05;
-  if (earth) craters.show(pos, vel, style);
+  if (earth) {
+    craters.show(pos, vel, style);
+    const label = '#' + craters.count + ' · ' + shot.caliber + ' mm · ' + fmtRange(report.rangeM);
+    sites.push({ pos, vel, label, scale: Math.max(0.065, style.radius * style.stretch * 0.061) });
+    $('crater-list').add(new Option(label, String(sites.length - 1)));
+    $('crater-list').value = String(sites.length - 1);
+    $('crater-review').hidden = false;
+  }
   blasts.impact(pos, ground, vel, style);
   sound.hit(style.scale, shot === latest);
   if (shot === latest) {
@@ -744,6 +760,9 @@ function reset() {
   while (state.shots.length) removeShot(state.shots.length - 1);
   blasts.clear();
   craters.clear();
+  sites.length = 0;
+  $('crater-list').replaceChildren();
+  $('crater-review').hidden = true;
   state.debris.forEach(({ mesh, body }) => {
     physics.removeRigidBody(body);
     scene.remove(mesh);
@@ -969,6 +988,8 @@ function refreshStatus() {
       fmtRange(latest.pos.y) +
       '   ·   T+' +
       (latest.age < 0.01 ? (latest.age * 1000).toFixed(1) + ' ms' : latest.age.toFixed(1) + ' s');
+  } else if (rig.inspection) {
+    $('view').textContent = 'CRATER ' + rig.inspection.label;
   } else if (cinematic && state.report) {
     const r = state.report;
     $('view').textContent =
@@ -1410,9 +1431,20 @@ function update(dt) {
     shot.age += simDt;
     shot.remain += simDt;
     while (shot.remain > 0) {
-      const h = Math.min(0.02, shot.remain);
+      // Resolve the lip and floor of older hits even at accelerated playback.
+      const p = shot.pos;
+      const near = craters.count && p.y - range.height(p.x, p.z) < 8;
+      const h = Math.min(
+        0.02,
+        shot.remain,
+        near ? 0.18 / Math.max(1, Math.hypot(shot.vel.x, shot.vel.y, shot.vel.z)) : Infinity,
+      );
       B.stepFlight(shot, h);
       shot.remain -= h;
+      if (near && p.y <= range.height(p.x, p.z)) {
+        shot.age -= shot.remain;
+        shot.remain = 0;
+      }
     }
     if (shot.pos.y > shot.apexY) shot.apexY = shot.pos.y;
     shot.trailAcc += simDt;
@@ -1541,7 +1573,7 @@ function render() {
   }
   range.draw(
     rig.mode,
-    latest?.points.at(-1),
+    rig.inspection?.pos ?? latest?.points.at(-1),
     reducedMotion.matches ? null : state.shots.at(-1),
     state.paused,
     turretBase.userData.footprint,

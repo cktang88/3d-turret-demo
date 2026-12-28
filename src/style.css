@@ -1135,3 +1135,24 @@ select {
   font: 12px var(--mono);
   color: var(--green);
 }
+#crater-review {
+  margin-top: 14px;
+}
+#crater-review div {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+#crater-list {
+  flex: 1;
+  min-width: 0;
+  padding: 6px;
+  background: #151a14;
+  color: var(--green);
+  font: 13px var(--mono);
+}
+#inspect {
+  padding: 8px 14px;
+  font: 16px Barlow;
+  text-transform: uppercase;
+}
