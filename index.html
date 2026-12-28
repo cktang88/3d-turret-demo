@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Turret Lab · Desert Range</title>
+    <link rel="icon" href="data:," />
+    <script type="module" crossorigin src="./assets/index-BQabCJ_i.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DXapaqk5.css">
+  </head>
+  <body>
+    <div id="scene-wrap">
+      <canvas id="game-canvas"></canvas>
+      <div id="loading">LOADING RANGE…</div>
+      <header>
+        <div class="brand">TURRET LAB <small id="station"></small></div>
+        <nav>
+          <button id="home" class="active" data-icon="aim">Range</button>
+          <button
+            data-open="workshop"
+            data-workshop
+            aria-controls="workshop"
+            aria-expanded="false"
+            data-icon="tools"
+          >
+            Workshop
+          </button>
+          <button id="map-btn" data-icon="map">Map</button>
+        </nav>
+        <div class="utilities">
+          <button id="mute" title="Mute sound" data-icon="sound"></button
+          ><button id="pause" title="Pause (P)" data-icon="pause"></button>
+          <button data-open="help" title="Controls" data-icon="help"></button>
+          <button id="fullscreen-btn" title="Fullscreen (F)" data-icon="full"></button>
+        </div>
+      </header>
+      <div class="stats">
+        <div><small>Score</small><b id="score">0</b></div>
+        <div><small>Hits</small><b id="hit-count">0</b></div>
+        <div><small>Targets</small><b id="targets-left">6</b></div>
+      </div>
+      <div id="wind">
+        <div id="wind-dial"><span id="wind-arrow" data-icon="arrow"></span></div>
+        <div><small>Wind</small><b id="wind-speed"></b></div>
+      </div>
+      <div id="map-labels" hidden></div>
+
+      <div id="alert" role="status" hidden><b></b><span></span><button id="resolve" hidden></button></div>
+      <div id="impact-toast" role="status"></div>
+      <div id="view"></div>
+      <button id="skip">Back to range</button>
+      <section id="dock">
+        <div class="selection">
+          <button id="previous" title="Previous target" data-icon="left"></button>
+          <button id="target" data-open="targets">
+            <small>Target <span id="number"></span></small><strong id="name"></strong><span id="distance"></span>
+          </button>
+          <button id="next" title="Next target (Tab)" data-icon="right"></button>
+        </div>
+        <button id="mode" data-open="workshop" data-workshop aria-controls="workshop" aria-expanded="false">
+          <small>Shot mode</small><strong id="shot-type"></strong>
+        </button>
+        <button id="reload" title="Reload (R)">
+          <small id="feed-name">Magazine</small><strong id="ammo-count"></strong>
+          <div id="ammo-fill"></div>
+        </button>
+        <button id="cool" class="heat" aria-pressed="false" title="Toggle 60× cooling and reload (C)">
+          <small id="cool-label">Barrel heat</small><strong id="heat-count"></strong
+          ><span id="cool-rate">×60</span>
+          <div class="track"><div id="heat-fill"></div></div>
+        </button>
+        <button id="fire"><span data-icon="aim"></span><strong>Fire</strong><kbd>Space</kbd></button>
+      </section>
+      <footer>
+        <span id="weapon-status"></span><button id="cycle"><kbd>Tab</kbd> Next target</button
+        ><button id="refill"><kbd>R</kbd> Reload</button><span><kbd>Drag</kbd> Orbit</span
+        ><span><kbd>Scroll</kbd> Zoom</span><button id="report-btn" data-open="report" hidden>Shot report</button
+        ><button id="reset-btn" data-icon="reset">Reset</button>
+      </footer>
+      <aside id="workshop" aria-label="Workshop" hidden>
+        <div class="workshop-head">
+          <h2>Workshop</h2>
+          <b id="variant"></b> <button class="close" aria-label="Close workshop">×</button>
+        </div>
+        <div id="live-stats"></div>
+        <div class="workshop-body">
+          <div class="presets">
+            <button data-bore="30">Light</button>
+            <button data-bore="60">Medium</button>
+            <button data-bore="155">Heavy</button>
+            <button data-bore="350" data-length="8">Atlas</button>
+          </div>
+          <label
+            >Preset
+            <select id="loadout">
+              <option value="">Custom</option>
+            </select></label
+          >
+          <label
+            >Feed
+            <select id="feed"></select
+          ></label>
+          <div class="mode-switch" role="group" aria-label="Ammunition">
+            <button class="mode active" data-mode="focused" title="Armor-piercing">AP</button>
+            <button class="mode" data-mode="burst" title="High explosive">HE</button>
+            <button class="mode" data-mode="sabot" title="Fin-stabilized dart">Sabot</button>
+            <button class="mode" data-mode="airburst" title="Overhead burst">Airburst</button>
+          </div>
+          <small id="ammo-description">Armor-piercing · solid shot</small>
+          <div class="slider-field">
+            <label for="caliber"
+              ><span>Bore <small>projectile mass · energy · recoil</small></span
+              ><output id="caliber-value">60 mm</output></label
+            ><input id="caliber" type="range" min="12.5" max="600" step=".5" value="60" />
+          </div>
+          <div class="slider-field">
+            <label for="barrel"
+              ><span>Barrel length <small>velocity · inertia · balance</small></span
+              ><output id="barrel-value">4.0 m</output></label
+            ><input id="barrel" type="range" min="2" max="8" step=".1" value="4" />
+          </div>
+          <div class="slider-field">
+            <label
+              >Profile
+              <select id="profile">
+                <option value="taper">Standard taper</option>
+                <option value="straight">Straight</option>
+                <option value="stepped">Multi-stage</option>
+                <option value="light">Light taper</option>
+              </select></label
+            >
+            <label for="charge">Charge <output id="charge-value"></output></label>
+            <input id="charge" type="range" min="60" max="100" value="100" />
+          </div>
+          <div class="slider-field">
+            <label for="magazine"
+              ><span id="capacity-label">Capacity</span><output id="magazine-value">8 rounds</output></label
+            ><input id="magazine" type="range" min="1" max="24" step="1" value="8" /><small
+              class="tradeoff-note"
+              id="reload-preview"
+              >Refill 1.9 s · more rounds, longer refill · new slots fill on reload</small
+            >
+          </div>
+          <label class="quality"
+            >Graphics
+            <select id="quality">
+              <option value="high">High · Ambient occlusion + bloom</option>
+              <option value="lite">Performance</option>
+            </select></label
+          >
+          <details>
+            <summary>Performance data</summary>
+            <p>Game estimates only. Extreme builds can stall or overheat.</p>
+            <div id="derived-stats"></div>
+          </details>
+        </div>
+      </aside>
+      <dialog id="targets">
+        <h2>Targets</h2>
+        <div id="target-list"></div>
+      </dialog>
+      <dialog id="report">
+        <h2>Shot report</h2>
+        <div id="damage-review" hidden>
+          <button id="wreck-view">Inspect damage</button><button id="entry-view">Contact</button
+          ><button id="exit-view">Exit</button>
+        </div>
+        <div id="shot-report"></div>
+        <div id="crater-review" hidden>
+          <label for="crater-list">Ground impacts</label>
+          <div>
+            <select id="crater-list"></select
+            ><button id="inspect">Inspect</button>
+          </div>
+        </div>
+        <button id="review">View full trajectory</button>
+      </dialog>
+      <dialog id="help">
+        <h2>Controls</h2>
+        <label for="volume">Sound level <output id="volume-value"></output></label
+        ><input type="range" min="0" max="100" value="80" id="volume" /> <button id="sound-test">Test sound</button
+        ><output id="sound-check" aria-live="polite"></output>
+        <p>
+          Clear all six targets. Select a target on the map or open the target list, then fire when ready. Adjust
+          your build in Workshop to reach distant targets.
+        </p>
+        <div class="stat">Next target <kbd>Tab</kbd></div>
+        <div class="stat">Inspect target <kbd>V</kbd></div>
+        <div class="stat">Fire <kbd>Space</kbd></div>
+        <p>
+          Hold Fire or Space with an automatic feed. Out of range, the gun fires along its current aim. Use WASD to
+          adjust it.
+        </p>
+        <div class="stat">60× cooling and reload <kbd>C</kbd></div>
+        <div class="stat">Reload <kbd>R</kbd></div>
+        <div class="stat">Manual aim <kbd>W A S D</kbd></div>
+        <p>Tap for 1° or hold to accelerate. Select a target to resume automatic aiming.</p>
+        <div class="stat">Orbit / zoom <kbd>Drag / scroll</kbd></div>
+        <div class="stat">Map <kbd>M</kbd></div>
+        <div class="stat">Pause / resume <kbd>P</kbd></div>
+        <div class="stat">Fullscreen <kbd>F</kbd></div>
+      </dialog>
+    </div>
+  </body>
+</html>
