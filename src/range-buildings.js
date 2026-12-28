@@ -30,7 +30,44 @@ function masonry() {
 export function building(kind) {
   const group = new T.Group();
   group.name = kind;
-  const batches = new Map();
+  // Each bay carries its own panels and fittings. Keep geometry in the building
+  // frame so surface grain, ray hits and later cuts share the same coordinates.
+  const sections = new Map();
+  const [span, roofY, ground, wide, deep] = {
+    hangar: [6, 8.29, 0.6, 24, 15],
+    depot: [5, 8.02, 1.05, 15, 9.5],
+    tower: [5.85, 16, 0.84, 3.2, 3.2],
+    bunker: [4.6, 3.8, 0.56, 8.1, 6.6],
+  }[kind];
+  function sectionAt(x, y, z, deck) {
+    const role = y <= ground ? 'foundation' : y >= roofY || deck ? 'roof' : 'wall';
+    const level = kind === 'tower' ? Math.floor(y / 3.2) : 0;
+    const face =
+      role === 'wall'
+        ? Math.abs(x / wide) > Math.abs(z / deep)
+          ? x > 0
+            ? 'east'
+            : 'west'
+          : z > 0
+            ? 'south'
+            : 'north'
+        : '';
+    const ix = Math.floor(x / span),
+      iz = Math.floor(z / span);
+    const key =
+      role === 'foundation'
+        ? role
+        : [
+            role,
+            level,
+            face,
+            face === 'east' || face === 'west' ? 0 : ix,
+            face === 'north' || face === 'south' ? 0 : iz,
+          ].join('/');
+    if (!sections.has(key))
+      sections.set(key, { role, face, level, batches: new Map(), bounds: new T.Box3(), meshes: [] });
+    return sections.get(key);
+  }
   const slab = finish(0xb8aa91, 0),
     weather = finish(0x887b68, 0);
   const iron = finish(0x635e56, 0.74),
@@ -47,16 +84,37 @@ export function building(kind) {
 
   function put(m, geo, x, y, z, rz = 0, ry = 0) {
     geo.rotateZ(rz).rotateY(ry).translate(x, y, z);
+    geo.computeBoundingBox();
+    const spanY = geo.boundingBox.max.y - geo.boundingBox.min.y;
+    const width = geo.boundingBox.max.x - geo.boundingBox.min.x;
+    const section = sectionAt(x, y, z, spanY < 0.5 && (y > roofY - 0.45 || (kind === 'tower' && width > 5)));
+    section.bounds.union(geo.boundingBox);
+    const batches = section.batches;
     if (!batches.has(m)) batches.set(m, []);
     batches.get(m).push(geo.index ? geo.toNonIndexed() : geo);
   }
-  const box = (m, x, y, z, w, h, d, rz = 0, ry = 0) => put(m, new T.BoxGeometry(w, h, d), x, y, z, rz, ry);
+  function box(m, x, y, z, w, h, d, rz = 0, ry = 0) {
+    const nx = rz || ry || y <= ground ? 1 : Math.ceil(w / (span * 1.12));
+    const nz = ry || y <= ground ? 1 : Math.ceil(d / (span * 1.12));
+    const ny = kind === 'tower' && h > 6 ? 5 : 1;
+    for (let i = 0; i < nx; i++)
+      for (let j = 0; j < nz; j++)
+        for (let k = 0; k < ny; k++)
+          put(
+            m,
+            new T.BoxGeometry(w / nx, h / ny, d / nz),
+            x + w * ((i + 0.5) / nx - 0.5),
+            y + h * ((k + 0.5) / ny - 0.5),
+            z + d * ((j + 0.5) / nz - 0.5),
+            rz,
+            ry,
+          );
+  }
   const drum = (m, x, y, z, r, h, top = r, n = 16) => put(m, new T.CylinderGeometry(top, r, h, n), x, y, z);
   const both = [-1, 1];
   function vent(x, y, z, w, h) {
     box(iron, x, y, z, w, h, 0.14);
-    for (let dy = -h / 2 + 0.12; dy < h / 2; dy += 0.16)
-      box(zinc, x, y + dy, z + 0.09, w - 0.12, 0.063, 0.13);
+    for (let dy = -h / 2 + 0.12; dy < h / 2; dy += 0.16) box(zinc, x, y + dy, z + 0.09, w - 0.12, 0.063, 0.13);
     box(zinc, x, y + h / 2, z + 0.08, w + 0.15, 0.09, 0.36);
   }
   function door(x, z, base = 0) {
@@ -114,10 +172,8 @@ export function building(kind) {
   if (kind === 'hangar') {
     // Segmented shallow barrel vault. The end caps follow the same profile.
     const arc = (x) => 13 - 4.6 * (x / 24) ** 2;
-    const arch = new T.Shape();
-    arch.moveTo(-24, 8.4);
+
     for (let i = -24; i < 24; i++) {
-      arch.lineTo(i + 1, arc(i + 1));
       const delta = arc(i + 1) - arc(i),
         angle = Math.atan(delta),
         len = Math.hypot(1, delta);
@@ -128,13 +184,20 @@ export function building(kind) {
         box(iron, i + 0.5, y + 0.055, z, len + 0.04, 0.32, 0.18, angle);
     }
     for (const side of both) {
-      put(
-        enamel,
-        new T.ExtrudeGeometry(arch, { depth: 0.27, bevelEnabled: false }),
-        0,
-        0,
-        side * 14.84 - 0.135,
-      );
+      for (let start = -24; start < 24; start += 6) {
+        const cap = new T.Shape();
+        cap.moveTo(-3, 0);
+        for (let i = 0; i <= 6; i++) cap.lineTo(i - 3, arc(start + i) - 8.4);
+        cap.lineTo(3, 0);
+        cap.closePath();
+        put(
+          enamel,
+          new T.ExtrudeGeometry(cap, { depth: 0.27, bevelEnabled: false }),
+          start + 3,
+          8.4,
+          side * 14.84 - 0.135,
+        );
+      }
       box(enamel, 23.86 * side, 4.2, 0, 0.28, 8.4, 30);
       box(weather, 23.91 * side, 0.54, 0, 0.46, 1.08, 30);
       for (let j = -49; j <= 49; j++) box(zinc, 24 * side, 4.74, j * 0.3, 0.09, 7.36, 0.062);
@@ -161,7 +224,9 @@ export function building(kind) {
     for (const side of both) vent(side * 7, 10.29, 15, 4.8, 1.87);
   } else if (kind === 'bunker') {
     box(weather, 0, 0.28, 0, 18, 0.56, 14);
-    box(slab, 0, 2.14, -0.72, 16.2, 3.18, 11.8);
+    // Hollow chamber behind the armored entry.
+    box(slab, 0, 2.14, -6.15, 16.2, 3.18, 0.94);
+    for (const side of both) box(slab, side * 7.58, 2.14, -0.42, 1.04, 3.18, 11.5);
     box(weather, 0, 4.12, 0, 18, 0.96, 14);
     box(slab, 0, 4.69, 0, 17.66, 0.19, 13.63);
     for (const side of both) {
@@ -179,8 +244,7 @@ export function building(kind) {
       box(enamel, s * 1.13, 1.98, 5.39, 2.18, 2.84, 0.17);
       for (let j = 0; j < 4; j++) box(iron, s * 1.14, 0.88 + 0.73 * j, 5.51, 2.13, 0.1, 0.12);
     }
-    for (let k = 0; k < 3; k++)
-      box(weather, 0, 0.09 + k * 0.18, 6.66 - k * 0.35, 4.96, 0.18, 1.42 - k * 0.28);
+    for (let k = 0; k < 3; k++) box(weather, 0, 0.09 + k * 0.18, 6.66 - k * 0.35, 4.96, 0.18, 1.42 - k * 0.28);
     numeral('12', 0, 4.12, 7.03, 0.34);
     box(iron, 0, 5, -2, 2.41, 0.46, 2.41);
     vent(0, 5, -0.76, 2, 0.37);
@@ -216,7 +280,10 @@ export function building(kind) {
     for (let k = 0; k < 6; k++) box(weather, 13, 0.08 + k * 0.16, 13 - k * 0.27, 2, 0.16, 1.74 - k * 0.27);
   } else if (kind === 'tower') {
     box(weather, 0, 0.42, 0, 8.2, 0.84, 8.2);
-    box(slab, 0, 8.34, 0, 6.4, 15.04, 6.4);
+    for (const side of both) {
+      box(slab, side * 2.94, 8.34, 0, 0.52, 15.04, 6.4);
+      box(slab, 0, 8.34, side * 2.94, 5.36, 15.04, 0.52);
+    }
     for (const s of both) {
       for (const z of [-3.12, 3.12]) box(weather, s * 3.08, 8.34, z, 0.57, 15.13, 0.57);
       for (let j = 1; j <= 4; j++) box(glass, s * 3.22, 3.2 * j, 0, 0.09, 1.96, 0.6);
@@ -226,7 +293,10 @@ export function building(kind) {
     box(slab, 0, 16.54, 0, 11.3, 0.81, 11.3);
     rails(16.94, 5.47, 5.47);
     box(weather, 0, 17.56, 0, 8.4, 1.28, 8.4);
-    box(iron, 0, 19.42, 0, 8.04, 2.52, 8.04);
+    for (const side of both) {
+      box(iron, side * 3.92, 19.42, 0, 0.2, 2.52, 8.04);
+      box(iron, 0, 19.42, side * 3.92, 7.64, 2.52, 0.2);
+    }
     for (const s of both)
       for (let k = -2; k <= 2; k++) {
         box(glass, 1.61 * k, 19.42, 4.08 * s, 1.51, 2.31, 0.13);
@@ -240,16 +310,73 @@ export function building(kind) {
     door(0, 3.22, 0.84);
     numeral('04', 0, 11.04, 3.27, 1.21);
     vent(0, 5.34, 3.26, 2.12, 1.13);
-    for (let k = 0; k < 5; k++)
-      box(weather, 0, 0.084 + k * 0.168, 5.5 - k * 0.31, 2.14, 0.168, 1.66 - k * 0.31);
+    for (let k = 0; k < 5; k++) box(weather, 0, 0.084 + k * 0.168, 5.5 - k * 0.31, 2.14, 0.168, 1.66 - k * 0.31);
   } else throw new Error('Unknown range building ' + kind);
-  for (const [material, parts] of batches) {
-    const geo = mergeGeometries(parts);
-    if (material.userData.finish) panelUV(geo, material.userData.finish);
-    const mesh = new T.Mesh(geo, material);
-    mesh.name = kind + '-' + group.children.length;
-    mesh.castShadow = mesh.receiveShadow = true;
-    group.add(mesh);
+
+  // Functional details at inspection distance. Drain straps, rainwater
+  // pipes, anchor seams and a service ladder all travel with their bay.
+  for (const sign of both) {
+    const px = sign * (wide - 0.62),
+      pz = deep + 0.24;
+    drum(iron, px, roofY / 2, pz, 0.105, roofY);
+    for (let y = 1; y < roofY; y += 1.6) box(zinc, px, y, pz, 0.36, 0.074, 0.29);
+    box(weather, px, 0.33, pz + 0.09, 0.36, 0.42, 0.52);
+    for (let x = 1; x < wide - 1; x += 2.1) {
+      box(iron, x * sign, roofY - 0.19, deep + 0.1, 0.082, 0.28, 0.32);
+      box(zinc, x * sign, roofY - 0.2, deep + 0.3, 0.05, 0.07, 0.1);
+    }
   }
+  const lx = -wide * 0.69;
+  for (const sign of both)
+    box(iron, lx + sign * 0.338, roofY * 0.5 + 0.66, -deep - 0.32, 0.058, roofY + 1.2, 0.058);
+  for (let y = 0.35; y <= roofY + 0.92; y += 0.34) box(zinc, lx, y, -deep - 0.32, 0.68, 0.045, 0.06);
+  if (kind === 'hangar' || kind === 'depot') {
+    for (const sign of both)
+      for (let x = -wide + 1.2; x < wide; x += 3.75) {
+        box(iron, x, roofY - 0.61, sign * (deep + 0.24), 0.75, 0.24, 0.36);
+        box(chalk, x, roofY - 0.63, sign * (deep + 0.434), 0.61, 0.13, 0.034);
+      }
+    for (let z = -deep + 1; z < deep; z += 4.5) {
+      for (const sign of both) {
+        box(iron, sign * (wide - 0.68), roofY / 2, z, 0.32, roofY, 0.31);
+        box(iron, sign * (wide - 1.75), roofY - 1.22, z, 0.19, 3.15, 0.19, -sign * 0.79);
+      }
+      box(iron, 0, roofY - 0.37, z, wide * 2 - 0.84, 0.27, 0.26);
+    }
+  }
+  const weathered = new Set();
+  for (const section of sections.values()) {
+    for (const [material, parts] of section.batches) {
+      if (material.userData.finish && !weathered.has(material)) {
+        weathered.add(material);
+        const base = material.onBeforeCompile,
+          key = material.customProgramCacheKey();
+        material.customProgramCacheKey = () => key + '-runoff';
+        material.onBeforeCompile = (shader) => {
+          base(shader);
+          shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <color_fragment>',
+            `
+            #include <color_fragment>
+            float lateral=abs(panelNormal.x)>.5?localPoint.z:localPoint.x;
+            float runoff=texture2D(map,vec2(lateral*.24,localPoint.y*.021)).g*10.;
+            float streak=(1.-smoothstep(.18,.76,runoff))*(1.-abs(panelNormal.y));
+            float wet=1.-smoothstep(.17,2.4,localPoint.y+runoff*.67);
+            diffuseColor.rgb*=1.-vec3(.24,.27,.31)*streak-vec3(.19,.22,.26)*wet;
+          `,
+          );
+        };
+      }
+      const geo = mergeGeometries(parts);
+      if (material.userData.finish) panelUV(geo, material.userData.finish);
+      const mesh = new T.Mesh(geo, material);
+      mesh.name = kind + '-' + group.children.length;
+      mesh.castShadow = mesh.receiveShadow = true;
+      section.meshes.push(mesh);
+      group.add(mesh);
+    }
+    delete section.batches;
+  }
+  group.userData.sections = [...sections.values()];
   return group;
 }
