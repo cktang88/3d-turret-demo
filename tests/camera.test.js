@@ -90,3 +90,28 @@ test('overview fits the complete trajectory for either direction and after portr
     }
   }
 });
+
+test('heavy muzzle sweep frames both ends of the round in landscape and portrait', () => {
+  for (const aspect of [16 / 9, 0.55]) {
+    const camera = new PerspectiveCamera(47, aspect, 0.005, 400000);
+    const rig = createCameraRig(camera);
+    rig.setMode('follow');
+    const scale = 350 / 2400;
+    const vel = new Vector3(0, 0, -900);
+    let previous;
+    for (let frame = 0; frame <= 120; frame++) {
+      const exitAge = 0.21 + frame / 60;
+      const pos = new Vector3(0, 2, -exitAge * 1.75);
+      rig.update(1 / 60, { pos, vel, scale, exitAge });
+      for (const end of [-1, 1]) {
+        const screen = project(camera, pos.clone().add(new Vector3(0, 0, end * 4.11 * scale)));
+        assert.ok(Math.max(Math.abs(screen.x), Math.abs(screen.y)) < 0.95);
+      }
+      const relative = camera.position.clone().sub(pos);
+      if (previous) assert.ok(previous.angleTo(relative) < 0.04);
+      else assert.ok(relative.z < 0);
+      previous = relative;
+    }
+    assert.ok(previous.z > 0);
+  }
+});
