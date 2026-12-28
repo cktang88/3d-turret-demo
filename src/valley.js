@@ -1,3 +1,4 @@
+import { createCrater } from './crater.js';
 import { landingScrub } from './landing-scrub.js';
 import { scrubBelt, stationSpacing, stationStart } from './range-corridor.js';
 import { outposts } from './outposts.js';
@@ -104,13 +105,13 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { footprint, rockTex: { value: stone }, valleyTex: { value: aerial } });
     shader.vertexShader =
-      'attribute float sunMask; varying vec3 coord; varying float slope, sunlit;\n' +
+      'attribute float sunMask, scar; varying float soilDamage; varying vec3 coord; varying float slope, sunlit;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\ncoord=position; slope=normal.y; sunlit=sunMask;',
+        '#include <begin_vertex>\nsoilDamage=scar; coord=position; slope=normal.y; sunlit=sunMask;',
       );
     shader.fragmentShader =
-      'uniform float footprint; uniform sampler2D rockTex, valleyTex; varying vec3 coord; varying float slope, sunlit;\n' +
+      'varying float soilDamage; uniform float footprint; uniform sampler2D rockTex, valleyTex; varying vec3 coord; varying float slope, sunlit;\n' +
       shader.fragmentShader
         .replace(
           '#include <map_fragment>',
@@ -176,6 +177,8 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
       diffuseColor.rgb*=mix(shade,vec3(1.),sunlit)*(1.-.44*cloudShade);
       diffuseColor.rgb*=vec3(.86,.68,.54);
       diffuseColor.rgb*=.6+.4*smoothstep(.06,.8,slope);
+      // Dark exposed soil retains the gravel texture beneath the disturbed rim.
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.24,.17,.14),soilDamage);
       // Match the contact shadow to the chamfered foundation of each mount.
       vec2 padXZ=abs(coord.xz-vec2(0.,5.5));
       float margin=max(max(padXZ.x,padXZ.y)-footprint,(padXZ.x+padXZ.y-1.48*footprint)*.707);
@@ -220,6 +223,7 @@ function surface(height, [soil, normal, rough, stone, aerial]) {
           attr.array.set(src.array.subarray(start, start + (cells + 1) * stride), j * (cells + 1) * stride);
         }
       }
+      tile.setAttribute('scar', new T.BufferAttribute(new Float32Array((cells + 1) ** 2), 1));
       tile.computeBoundingSphere();
       const patch = new T.Mesh(tile, mat);
       patch.receiveShadow = true;
@@ -388,8 +392,10 @@ export async function valley(scene) {
       'dirt_aerial_02-Diffuse',
     ].map((k) => loader.loadAsync(path + k + '.jpg')),
   ]);
-  const height = heights(new Int16Array(buffer));
-  const land = surface(height, maps),
+  const original = heights(new Int16Array(buffer));
+  const land = surface(original, maps),
+    craters = createCrater(land, original),
+    height = craters.height,
     detail = scatter(height, boulder.scene, plant.scene);
   const belt = scrubBelt(height);
   const landing = landingScrub(height, belt, plant.scene, boulder.scene);
@@ -449,5 +455,5 @@ export async function valley(scene) {
   scene.environmentRotation.y = -0.98;
   const haze = new T.FogExp2(0x9eacc1, 0.000109);
   scene.fog = haze;
-  return { dome, haze, height, land, detail, landing };
+  return { dome, haze, height, land, detail, landing, craters };
 }

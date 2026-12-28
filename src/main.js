@@ -1,4 +1,3 @@
-import { createCrater } from './crater.js';
 import { impactStyle } from './impact-style.js';
 import { createTelemetry } from './telemetry.js';
 import { presets, feedOptions, automatic, capacity, stationWarning } from './station.js';
@@ -227,7 +226,7 @@ const range = await world(renderer, scene, camera);
 const targetList = document.querySelector('#target-list');
 const rig = createCameraRig(camera);
 const blasts = createBlast(scene);
-const craters = createCrater(scene, range.height);
+const craters = range.craters;
 const trace = createTrace(scene);
 let latest = null;
 
@@ -1600,6 +1599,7 @@ window.render_game_to_text = () =>
       deg: Math.round(((B.windHeading() * 180) / Math.PI + 360) % 360),
     },
     shotsInFlight: state.shots.length,
+    craters: craters.count,
     recoilTravel: barrel.position.z,
     platform: variant,
     shots: state.shots.map((s) => ({

@@ -1,115 +1,237 @@
 import * as T from 'three';
+import Delaunator from 'delaunator';
 
-// The terrain remains intact. A dark floor, steep inner wall and broken
-// raised berm give the impression of depth, even from a grazing angle.
-const sectors = 88;
-const rings = [
-  // radial distance, relief, soil color, opacity
-  [0, 0, 0x171111, 1],
-  [0.29, 0.008, 0x1b1411, 1],
-  [0.55, 0.021, 0x261912, 1],
-  [0.71, 0.085, 0x37241a, 1],
-  [0.82, 0.28, 0x543424, 1],
-  [0.94, 0.71, 0x896143, 1],
-  [1.04, 0.62, 0x996f4c, 1],
-  [1.15, 0.31, 0x705037, 1],
-  [1.31, 0.1, 0x573c2b, 0.83],
-  [1.53, 0.015, 0x593e2d, 0.44],
-  [1.84, 0, 0x785844, 0],
-];
+const clamp = T.MathUtils.clamp;
+const smooth = T.MathUtils.smoothstep;
 
-export function createCrater(scene, height) {
-  const pool = [];
-  let cursor = 0;
-  const soil = new T.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 1,
-    transparent: true,
-    flatShading: true,
+// Sample a broken, elongated bowl and a displaced lip in the shot's frame.
+function stamp(point, velocity, { radius, depth, stretch }) {
+  const yaw = Math.atan2(velocity.x, velocity.z);
+  const c = Math.cos(yaw),
+    s = Math.sin(yaw);
+  const offset = radius * (stretch - 1) * 0.28;
+  const x = point.x + offset * s,
+    z = point.z + offset * c;
+  const rx = radius * 1.65 * Math.hypot(c, stretch * s);
+  const rz = radius * 1.65 * Math.hypot(s, stretch * c);
+  return {
+    x,
+    z,
+    rx,
+    rz,
+    step: 2 ** Math.floor(Math.log2(radius / 8)),
+    apply(p) {
+      const dx = p.x - x,
+        dz = p.z - z;
+      const u = (dx * c - dz * s) / radius,
+        v = (dx * s + dz * c) / (radius * stretch);
+      const length = Math.hypot(u, v);
+      if (length >= 1.6) return;
+      const angle = Math.atan2(v, u);
+      const r = length * (1 + 0.044 * Math.sin(7 * angle) + 0.032 * Math.cos(13 * angle + radius));
+      const rough = Math.sin(26 * u + 9 * v) * Math.cos(22 * v - u);
+      const bowl = 1 - smooth(r, 0.05, 0.97);
+      const rim = smooth(r, 0.71, 1) * (1 - smooth(r, 1, 1.38));
+      // Repeated impacts compact the floor. A later cut erodes an existing rim.
+      const cut = depth * (bowl * (1 + 0.08 * rough) - rim * (0.34 + 0.13 * rough + 0.07 * v));
+      p.delta -= cut / (1 + Math.abs(p.delta) / Math.max(0.35, depth * 2));
+      p.scar = Math.max(p.scar, (0.38 + 0.59 * bowl + 0.08 * rough) * (1 - smooth(r, 1, 1.45)));
+    },
+  };
+}
+
+// Original downrange triangles can span hundreds of metres. Retain untouched
+// cells and triangulate only those intersected by a blast. Adjacent cells
+// share the same dyadic sample coordinates, including along tile boundaries.
+function refineCell(tile, i, hit) {
+  const { position, sunMask, normal } = tile.source.attributes;
+  const stride = tile.stride;
+  const x0 = position.getX(i),
+    x1 = position.getX(i + 1);
+  const z0 = position.getZ(i),
+    z1 = position.getZ(i + stride);
+  if (x0 > hit.x + hit.rx || x1 < hit.x - hit.rx || z0 > hit.z + hit.rz || z1 < hit.z - hit.rz) return;
+  let cell = tile.cells.get(i);
+  if (!cell) {
+    cell = { points: new Map(), stamps: [], x0, x1, z0, z1 };
+    tile.cells.set(i, cell);
+  }
+  function add(x, z) {
+    const key = x + ',' + z;
+    if (cell.points.has(key)) return;
+    const u = (x - x0) / (x1 - x0),
+      v = (z - z0) / (z1 - z0);
+    // Match the diagonal of PlaneGeometry, including at untouched boundaries.
+    const a = Math.max(0, 1 - u - v),
+      d = Math.max(0, u + v - 1);
+    const mix = (attr, axis = 0) =>
+      a * attr.getComponent(i, axis) +
+      (u - d) * attr.getComponent(i + 1, axis) +
+      (v - d) * attr.getComponent(i + stride, axis) +
+      d * attr.getComponent(i + stride + 1, axis);
+    const p = {
+      x,
+      z,
+      base: mix(position, 1),
+      sun: mix(sunMask),
+      normal: [0, 1, 2].map((k) => mix(normal, k)),
+      delta: 0,
+      scar: 0,
+    };
+    for (const old of cell.stamps) old.apply(p);
+    cell.points.set(key, p);
+  }
+  add(x0, z0);
+  add(x0, z1);
+  add(x1, z0);
+  add(x1, z1);
+  const step = hit.step;
+  const loX = Math.floor(Math.max(x0, hit.x - hit.rx) / step),
+    hiX = Math.ceil(Math.min(x1, hit.x + hit.rx) / step);
+  const loZ = Math.floor(Math.max(z0, hit.z - hit.rz) / step),
+    hiZ = Math.ceil(Math.min(z1, hit.z + hit.rz) / step);
+  for (let a = loX; a <= hiX; a++)
+    for (let b = loZ; b <= hiZ; b++) add(clamp(a * step, x0, x1), clamp(b * step, z0, z1));
+  cell.stamps.push(hit);
+  cell.vertices = Array.from(cell.points.values());
+  for (const p of cell.vertices) hit.apply(p);
+  cell.triangles = Delaunator.from(
+    cell.vertices,
+    (p) => p.x,
+    (p) => p.z,
+  ).triangles;
+}
+
+function rebuild(tile) {
+  const { source, mesh, cells } = tile;
+  const faces = [],
+    positions = [],
+    uv = [],
+    light = [],
+    marks = [];
+  const index = source.index.array;
+  for (let k = 0; k < index.length; k += 6) {
+    const i = index[k];
+    if (!cells.has(i)) faces.push(...index.subarray(k, k + 6));
+  }
+  mesh.geometry.index.array.set(faces);
+  mesh.geometry.index.needsUpdate = true;
+  mesh.geometry.setDrawRange(0, faces.length);
+  for (const cell of cells.values()) {
+    const offset = marks.length;
+    for (const p of cell.vertices) {
+      positions.push(p.x, p.base + p.delta, p.z);
+      uv.push(p.x / 4, -p.z / 4);
+      light.push(p.sun);
+      marks.push(p.scar);
+    }
+    for (const j of cell.triangles) tile.indices.push(offset + j);
+  }
+  const geo = new T.BufferGeometry();
+  for (const [key, data, size] of [
+    ['position', positions, 3],
+    ['uv', uv, 2],
+    ['sunMask', light, 1],
+    ['scar', marks, 1],
+  ])
+    geo.setAttribute(key, new T.Float32BufferAttribute(data, size));
+  geo.setIndex(tile.indices);
+  tile.indices = [];
+  geo.computeVertexNormals();
+  let n = 0;
+  for (const cell of cells.values())
+    for (const p of cell.vertices) {
+      if (!p.scar) geo.attributes.normal.setXYZ(n, ...p.normal);
+      n++;
+    }
+  tile.patch.geometry.dispose();
+  tile.patch.geometry = geo;
+}
+
+// Collide with the very same triangles that the renderer uses.
+function sample(cell, x, z) {
+  const { triangles: t, vertices: v } = cell;
+  for (let j = 0; j < t.length; j += 3) {
+    const a = v[t[j]],
+      b = v[t[j + 1]],
+      c = v[t[j + 2]];
+    const bx = b.x - a.x,
+      bz = b.z - a.z,
+      cx = c.x - a.x,
+      cz = c.z - a.z;
+    const det = bx * cz - bz * cx;
+    const u = ((x - a.x) * cz - (z - a.z) * cx) / det;
+    if (u < -1e-7 || u > 1.0000001) continue;
+    const w = ((z - a.z) * bx - (x - a.x) * bz) / det;
+    if (w >= -1e-7 && u + w <= 1.0000001)
+      return (1 - u - w) * (a.base + a.delta) + u * (b.base + b.delta) + w * (c.base + c.delta);
+  }
+}
+
+export function createCrater(land, baseHeight) {
+  const tiles = land.children.map((mesh) => {
+    const source = mesh.geometry;
+    source.computeBoundingBox();
+    return {
+      mesh,
+      source,
+      bounds: source.boundingBox,
+      stride: source.parameters.widthSegments + 1,
+      cells: new Map(),
+      indices: [],
+    };
   });
-  const rubble = new T.IcosahedronGeometry(1, 0);
-  const dust = new T.MeshStandardMaterial({ roughness: 1, flatShading: true });
-  const tmp = new T.Object3D();
-  const tint = new T.Color();
-
-  function allocate() {
-    const geometry = new T.BufferGeometry();
-    const n = sectors * rings.length;
-    geometry.setAttribute('position', new T.BufferAttribute(new Float32Array(n * 3), 3));
-    geometry.setAttribute('color', new T.BufferAttribute(new Float32Array(n * 4), 4));
-    const faces = [];
-    for (let j = 0; j < rings.length - 1; j++) {
-      for (let i = 0; i < sectors; i++) {
-        const a = j * sectors + i,
-          b = j * sectors + ((i + 1) % sectors);
-        if (j > 0) faces.push(a, b, a + sectors);
-        faces.push(b, b + sectors, a + sectors);
+  const modified = new Set();
+  let count = 0;
+  function height(x, z) {
+    for (const tile of modified) {
+      const { min, max } = tile.bounds;
+      if (x < min.x || x > max.x || z < min.z || z > max.z) continue;
+      for (const cell of tile.cells.values()) {
+        if (x < cell.x0 || z < cell.z0 || x > cell.x1 || z > cell.z1) continue;
+        return sample(cell, x, z) ?? baseHeight(x, z);
       }
     }
-    geometry.setIndex(faces);
-    const scar = new T.Mesh(geometry, soil);
-    scar.renderOrder = -1;
-    const chips = new T.InstancedMesh(rubble, dust, 176);
-    scar.add(chips);
-    scene.add(scar);
-    return { scar, chips };
+    return baseHeight(x, z);
   }
-
-  function show(point, velocity, { radius, depth, stretch }) {
-    const { scar, chips } = (pool[cursor] ??= allocate());
-    cursor = (cursor + 1) % 8;
-    scar.visible = true;
-    const yaw = Math.atan2(velocity.x, velocity.z);
-    const c = Math.cos(yaw),
-      s = Math.sin(yaw);
-    scar.position.set(point.x, height(point.x, point.z), point.z);
-    scar.rotation.y = yaw;
-    const ground = (x, z) => height(point.x + x * c + z * s, point.z + z * c - x * s) - scar.position.y;
-    let seed = Math.imul(Math.round(point.x * 100), 73856093) ^ Math.imul(Math.round(point.z * 100), 19349663);
-    const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-    const { position, color } = scar.geometry.attributes;
-    const offset = radius * (stretch - 1) * 0.43;
-    for (let i = 0; i < sectors; i++) {
-      const a = (i / sectors) * 2 * Math.PI;
-      const x = Math.cos(a),
-        z = Math.sin(a);
-      const r = radius * (0.94 + 0.06 * Math.sin(a * 5) + 0.04 * Math.cos(a * 11) + 0.12 * random());
-      const rim = depth * (0.62 + random() * 0.63) * (1 + 0.21 * Math.sin(8 * a) + 0.23 * z);
-      rings.forEach(([distance, rise, shade, alpha], j) => {
-        const k = j * sectors + i;
-        const d = r * distance * (1 + (random() - 0.5) * (j > 7 ? 0.19 : 0.055));
-        const u = d * x,
-          v = offset + d * z * stretch;
-        position.setXYZ(k, u, ground(u, v) + 0.035 + rim * rise * (0.77 + 0.46 * random()), v);
-        tint.setHex(shade).multiplyScalar(j === 0 ? 1 : 0.57 + random() * 0.69);
-        color.setXYZW(k, tint.r, tint.g, tint.b, alpha);
-      });
+  function show(point, velocity, style) {
+    const hit = stamp(point, velocity, style);
+    count++;
+    for (const tile of tiles) {
+      const { min, max } = tile.bounds;
+      if (hit.x + hit.rx < min.x || hit.x - hit.rx > max.x || hit.z + hit.rz < min.z || hit.z - hit.rz > max.z)
+        continue;
+      if (!modified.has(tile)) {
+        tile.mesh.geometry = tile.source.clone();
+        tile.patch = new T.Mesh(new T.BufferGeometry(), tile.mesh.material);
+        tile.patch.receiveShadow = true;
+        tile.mesh.add(tile.patch);
+        modified.add(tile);
+      }
+      const { stride } = tile;
+      for (let row = 0; row < stride - 1; row++)
+        for (let col = 0; col < stride - 1; col++) refineCell(tile, row * stride + col, hit);
+      rebuild(tile);
     }
-    position.needsUpdate = color.needsUpdate = true;
-    scar.geometry.computeVertexNormals();
-    scar.geometry.computeBoundingSphere();
-
-    // Most displaced fragments collect against the lip, with a fan of
-    // smaller pieces stretching out beyond the downrange side.
-    for (let i = 0; i < chips.count; i++) {
-      const a = random() * Math.PI * 2;
-      const d = 1.04 + random() ** 3 * 1.96;
-      const x = Math.cos(a) * d * radius;
-      const z = offset + (Math.sin(a) * d + 0.37 * (d - 1)) * radius * stretch;
-      const size = ((0.05 + 0.31 * random() ** 2) * depth) / d;
-      tmp.position.set(x, ground(x, z) + size * 0.1, z);
-      tmp.scale.set(size, size * (0.35 + random() * 0.54), size * (0.62 + random()));
-      tmp.rotation.set(random(), random() * 6.28, random());
-      tmp.updateMatrix();
-      chips.setMatrixAt(i, tmp.matrix);
-      chips.setColorAt(i, tint.setHex(0x805d43).multiplyScalar(0.34 + 0.88 * random()));
-    }
-    chips.instanceMatrix.needsUpdate = chips.instanceColor.needsUpdate = true;
-    chips.computeBoundingSphere();
   }
   function clear() {
-    for (const { scar } of pool) scar.visible = false;
-    cursor = 0;
+    for (const tile of modified) {
+      tile.mesh.remove(tile.patch);
+      tile.patch.geometry.dispose();
+      tile.patch = null;
+      tile.mesh.geometry.dispose();
+      tile.mesh.geometry = tile.source;
+      tile.cells.clear();
+    }
+    count = 0;
+    modified.clear();
   }
-  return { show, clear };
+  return {
+    height,
+    show,
+    clear,
+    get count() {
+      return count;
+    },
+  };
 }

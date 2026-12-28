@@ -106,7 +106,7 @@ function particles(scene) {
 }
 
 export async function world(renderer, scene, camera) {
-  const { land, detail, height, dome, haze, landing } = await valley(scene);
+  const { land, detail, height, dome, haze, landing, craters } = await valley(scene);
   scene.add(new T.HemisphereLight(0xc7dbff, 0xf6cdab, 1.34));
   detail.visible = false;
   // Capture only the near field for indirect lighting. The dense terrain
@@ -170,6 +170,7 @@ export async function world(renderer, scene, camera) {
   return {
     fx,
     height,
+    craters,
     resize(w, h) {
       composer.setSize(w, h);
     },
