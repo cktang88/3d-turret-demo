@@ -1185,3 +1185,19 @@ select {
   text-transform: uppercase;
   font: 13px var(--mono);
 }
+#workshop .mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.4fr 1.8fr;
+  gap: 3px;
+  margin-bottom: 3px;
+}
+#workshop .mode {
+  font: 600 13px var(--mono);
+  text-transform: uppercase;
+  min-width: 0;
+}
+#ammo-description {
+  display: block;
+  color: var(--green);
+  font-size: 12px;
+}

@@ -99,13 +99,13 @@
             >Feed
             <select id="feed"></select
           ></label>
-          <div class="mode-switch">
-            <button class="mode active" data-mode="focused">
-              <strong>◉ Focused</strong><small>Full-mass shot · strong hit · more heat</small></button
-            ><button class="mode" data-mode="burst">
-              <strong>✧ Burst</strong><small>Light shell · splash · less heat</small>
-            </button>
+          <div class="mode-switch" role="group" aria-label="Ammunition">
+            <button class="mode active" data-mode="focused" title="Armor-piercing">AP</button>
+            <button class="mode" data-mode="burst" title="High explosive">HE</button>
+            <button class="mode" data-mode="sabot" title="Fin-stabilized dart">Sabot</button>
+            <button class="mode" data-mode="airburst" title="Overhead burst">Airburst</button>
           </div>
+          <small id="ammo-description">Armor-piercing · solid shot</small>
           <div class="slider-field">
             <label for="caliber"
               ><span>Bore <small>projectile mass · energy · recoil</small></span

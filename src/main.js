@@ -1,3 +1,4 @@
+import { rounds, surfaceStyle, impactFraming } from './ammunition.js';
 import { breach } from './breach.js';
 import { damageVehicle, updateVehicle } from './vehicle-damage.js';
 import { damageBuilding, updateBuilding } from './building-damage.js';
@@ -141,6 +142,7 @@ const state = {
   magazine: 8,
   rounds: 8,
   mode: 'focused',
+  ammo: 'focused',
   selected: 0,
   score: 0,
   hits: 0,
@@ -376,6 +378,7 @@ function refreshAim() {
   if (key === state.aimKey) return;
   state.aimKey = key;
   const tc = targetCenter(target);
+  if (state.ammo === 'airburst') tc.y = target.bounds.max.y + 6;
   let yaw = Math.atan2(-(tc.x - axisPoint.x), -(tc.z - axisPoint.z));
   let pitch = Math.atan2(tc.y - axisPoint.y, Math.hypot(tc.x - axisPoint.x, tc.z - axisPoint.z));
   let sol = null;
@@ -446,7 +449,7 @@ function fire() {
     .normalize();
   const speed = v0Real * (1 + B.gauss() * grouping(state.manual) * B.PHYS.SIGMA_V * (1 + state.temp / 200));
   _dir.multiplyScalar(speed);
-  const mesh = createShell(mode, state.caliber);
+  const mesh = createShell(state.ammo, state.caliber);
   mesh.scale.setScalar(state.caliber / 2400);
   mesh.scale.z *= mesh.userData.aspect / 2.5;
   mesh.position.copy(origin);
@@ -464,6 +467,8 @@ function fire() {
     v0Launch: speed,
     v0Real,
     targetId: target.id,
+    ammo: state.ammo,
+    manual: state.manual,
     mode,
     age: 0,
     apexY: origin.y,
@@ -658,7 +663,8 @@ function resolveSurface(shot, contact) {
   const speed = Math.hypot(shot.vel.x, shot.vel.y, shot.vel.z);
   const armor = B.PHYS.ARMOR[target.tier];
   const r = B.impactResult(speed, shot.v0Launch, shot.caliber, shot.mode, armor);
-  const through = shot.mode === 'focused' && r.pen > armor * 1.5;
+  const dart = shot.ammo === 'sabot';
+  const through = shot.mode === 'focused' && r.pen > armor * (dart ? 0.9 : 1.5);
   const outcome = through
     ? 'THROUGH'
     : shot.mode === 'burst'
@@ -669,24 +675,30 @@ function resolveSurface(shot, contact) {
   const velocity = new THREE.Vector3().copy(shot.vel);
   const dent = outcome === 'STOPPED';
   const radius = THREE.MathUtils.clamp(
-    shot.caliber * (target.mobile ? 0.0038 : 0.009) * (shot.mode === 'burst' ? 1.6 : 1),
+    shot.caliber * (target.mobile ? 0.0038 : 0.009) * (shot.mode === 'burst' ? 1.6 : dart ? 0.48 : 1),
     0.11,
     target.mobile ? 0.85 : 3.2,
   );
   const exit = breach(target, point, velocity, radius, through, dent);
   const damage = B.kineticDamage(r.energyJ, r.pen, armor) * (through ? 0.48 : dent ? 0.45 : 1);
-  hit(target, damage, point);
+  hit(target, dart ? damage * 0.68 : damage, point);
   shot.strike = { target, outcome, speed, point, exit, velocity, radius };
   if (!through) return false;
   const vel = new THREE.Vector3().copy(shot.vel);
   const style = impactStyle(shot.caliber, shot.mode, vel, normal);
-  blasts.impact(point, range.height(point.x, point.z), vel, {
-    ...style,
-    surface: true,
-    scale: style.scale * 0.42,
-  });
+  const entryStyle = surfaceStyle(style, target, normal, shot.ammo);
+  blasts.impact(point, range.height(point.x, point.z), vel, { ...entryStyle, through: true });
   if (exit && exit.y > range.height(exit.x, exit.z) + 0.05)
-    blasts.impact(exit, range.height(exit.x, exit.z), vel, { ...style, surface: true, scale: style.scale * 0.32 });
+    shot.pendingExit = {
+      point: exit,
+      style: surfaceStyle(style, target, vel.clone().normalize(), shot.ammo, true),
+    };
+  else shot.strike.exit = null;
+  if (shot === latest && rig.mode !== 'map' && workshop.hidden) {
+    shot.cutToTarget = true;
+    state.followDelay = 0;
+    rig.setMode('impact', { pos: targetCenter(target), vel, scale: impactFraming(target), target: true });
+  }
   sound.hit(style.scale * 0.55, shot === latest);
   (shot.passed ??= new Set()).add(target);
   for (const axis of ['x', 'y', 'z']) shot.vel[axis] *= 0.62;
@@ -715,6 +727,7 @@ function finishShot(shot, contact) {
     windMs: B.windSpeed().toFixed(1),
     windDeg: Math.round(((B.windHeading() * 180) / Math.PI + 360) % 360),
     mode: shot.mode,
+    ammo: shot.ammo,
   };
   const pos = shot.points.at(-1);
   if (shot.mode === 'burst') {
@@ -737,14 +750,19 @@ function finishShot(shot, contact) {
   const vel = new THREE.Vector3().copy(shot.vel);
   const { x, z } = pos;
   const ground = range.height(x, z);
+  if (shot.air) {
+    report.outcome = report.hit ? 'AIRBURST · SPLASH' : 'AIRBURST';
+    report.altitude = Math.round(pos.y - ground);
+  }
   const normal = new THREE.Vector3(
     range.height(x - 1, z) - range.height(x + 1, z),
     2,
     range.height(x, z - 1) - range.height(x, z + 1, z),
   ).normalize();
   const style = impactStyle(shot.caliber, shot.mode, vel, contact?.normal ?? normal);
-  const earth = !contact && pos.y <= ground + 0.05;
-  style.surface = !!contact;
+  const earth = !shot.air && !contact && pos.y <= ground + 0.05;
+  style.air = !!shot.air;
+  if (contact) Object.assign(style, surfaceStyle(style, target, contact.normal, shot.ammo));
   if (earth) {
     craters.show(pos, vel, style);
     const label = '#' + craters.count + ' · ' + shot.caliber + ' mm · ' + fmtRange(report.rangeM);
@@ -762,10 +780,11 @@ function finishShot(shot, contact) {
     state.followDelay = 0;
     state.impactHold = 5.4 + style.duration;
     // A shot can finish well behind the target. Keep its collapse in the cut.
-    const wreck = shot.strike && !target.alive;
-    const scale = wreck ? target.radius * 0.019 : contact?.target.mobile ? 0.135 + 0.17 * style.zoom : style.zoom;
-    const anchor = wreck ? targetCenter(target) : pos;
-    if (rig.mode !== 'map' && workshop.hidden) rig.setMode('impact', { pos: anchor, vel, scale });
+    if (!shot.cutToTarget && rig.mode !== 'map' && workshop.hidden) {
+      if (contact)
+        rig.setMode('impact', { pos: targetCenter(target), vel, scale: impactFraming(target), target: true });
+      else rig.setMode('impact', { pos, vel, scale: shot.air ? Math.max(0.32, style.zoom * 0.63) : style.zoom });
+    }
   }
   refreshUI();
 }
@@ -904,7 +923,8 @@ function refreshReport() {
   const rows = [
     ['TARGET', r.target + ' · ' + r.tier],
     ['INTEGRITY', r.integrity + '%'],
-    ['MODE', r.mode.toUpperCase()],
+    ['ROUND', rounds[r.ammo].name],
+    ...(r.air || r.altitude ? [['BURST HEIGHT', r.altitude + ' m']] : []),
     ['MUZZLE / LAUNCH', `${r.muzzleMs} / ${r.launchMs} m/s`],
     ['MAX ALTITUDE', fmtRange(r.apexM)],
     ['FLIGHT TIME', `${r.flightS} s`],
@@ -1020,7 +1040,7 @@ function refreshStatus() {
         ? 'Locked'
         : 'Fire';
 
-  $('shot-type').textContent = state.mode;
+  $('shot-type').textContent = rounds[state.ammo].name;
   $('home').classList.toggle('active', rig.mode !== 'map' && workshop.hidden);
   $('map-btn').classList.toggle('active', rig.mode === 'map');
   const cinematic = ['impact', 'plot', 'follow'].includes(rig.mode);
@@ -1038,6 +1058,8 @@ function refreshStatus() {
       (latest.age < 0.01 ? (latest.age * 1000).toFixed(1) + ' ms' : latest.age.toFixed(1) + ' s');
   } else if (rig.inspection) {
     $('view').textContent = (rig.inspection.target ? '' : 'CRATER ') + rig.inspection.label;
+  } else if (rig.mode === 'impact' && !state.report && latest?.strike) {
+    $('view').textContent = latest.strike.target.name + ' · ' + latest.strike.outcome;
   } else if (cinematic && state.report) {
     const r = state.report;
     $('view').textContent =
@@ -1234,7 +1256,9 @@ $('feed').onchange = () => {
 document.querySelectorAll('.mode').forEach(
   (button) =>
     (button.onclick = () => {
-      state.mode = button.dataset.mode;
+      state.ammo = button.dataset.mode;
+      state.mode = rounds[state.ammo].mode;
+      $('ammo-description').textContent = rounds[state.ammo].description;
       document.querySelectorAll('.mode').forEach((item) => item.classList.toggle('active', item === button));
       modifyBuild(false);
     }),
@@ -1527,13 +1551,36 @@ function update(dt) {
       B.stepFlight(shot, h);
       shot.remain -= h;
       contact = firstContact(targets, beforeStep, p, shot.passed);
-      const floor = groundCrossing(beforeStep, contact?.point ?? p, range.height);
-      if (!floor && !contact) continue;
+      // Schedule the exit only when the round reaches the far face.
+      if (shot.pendingExit) {
+        const { point, style } = shot.pendingExit;
+        const v = new THREE.Vector3().copy(shot.vel);
+        if (new THREE.Vector3().subVectors(p, point).dot(v) >= 0) {
+          blasts.impact(point, range.height(point.x, point.z), v, style);
+          shot.pendingExit = null;
+        }
+      }
+      const end = contact?.point ?? p;
+      const floor = groundCrossing(beforeStep, end, range.height);
+      // Airburst is a preset game effect. Manual rounds burst on descent.
+      let air = null;
+      if (shot.ammo === 'airburst' && shot.vel.y < 0) {
+        const t = targets[shot.targetId];
+        const level = shot.manual ? range.height(p.x, p.z) + 8 : t.bounds.max.y + 6;
+        if (beforeStep.y > level && end.y <= level)
+          air = new THREE.Vector3().lerpVectors(beforeStep, end, (beforeStep.y - level) / (beforeStep.y - end.y));
+      }
+      if (air) {
+        shot.air = true;
+        contact = null;
+      }
+
+      if (!floor && !contact && !air) continue;
       if (floor) {
         contact = null;
         landed = true;
       }
-      const point = floor ?? contact.point;
+      const point = air ?? floor ?? contact.point;
       const unused = h * (1 - beforeStep.distanceTo(point) / Math.max(1e-9, beforeStep.distanceTo(p)));
       Object.assign(p, { x: point.x, y: point.y, z: point.z });
       shot.remain += Math.max(0, unused);
@@ -1558,7 +1605,7 @@ function update(dt) {
       shot.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), _dir);
       shot.mesh.rotateZ(shot.age * 1.15 + (shot.slowExit ? Math.min(shot.screenAge, 1.8) * 1.65 : 0));
     }
-    if (contact || landed || shot.age > 220) {
+    if (shot.air || contact || landed || shot.age > 220) {
       const last = shot.points.at(-1);
       const impact = new THREE.Vector3(shot.pos.x, shot.pos.y, shot.pos.z);
       if (last.distanceToSquared(impact) < 0.001) last.copy(impact);
@@ -1698,6 +1745,7 @@ window.render_game_to_text = () =>
     rounds: state.rounds,
     magazine: state.magazine,
     mode: state.mode,
+    ammo: state.ammo,
     caliber: state.caliber,
     barrel: state.barrel,
     cooldown: Number(state.cycle.toFixed(2)),

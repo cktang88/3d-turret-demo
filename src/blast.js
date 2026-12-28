@@ -207,12 +207,18 @@ export function createBlast(scene) {
       puff(
         origin,
         new T.Vector3(Math.sin(a) * r, rand(0.5, 3) * scale, Math.cos(a) * r),
-        rand(11, 18) * scale,
+        rand(9, 24) * scale,
         rand(4.8, 8.7),
         rand(0, 0.12),
         tint,
         rand(0.16, 0.38),
-        { groundY: origin.y - 0.08, drag: 1.5, height: 0.57, rise: 0.42 * scale, drift: 0.16 },
+        {
+          groundY: origin.y - 0.08,
+          drag: 1.5,
+          height: rand(0.32, 0.86),
+          rise: rand(0.18, 0.81) * scale,
+          drift: rand(0.12, 0.34),
+        },
       );
     }
   }
@@ -258,18 +264,74 @@ export function createBlast(scene) {
       );
     }
   }
+  // A wall sheds mineral dust. A steel plate throws a short, directional
+  // spray of hot flecks. Only explosive rounds get a sustained flame front.
+  function surfaceHit(origin, groundY, velocity, style) {
+    const metal = style.material === 'metal',
+      brick = style.material === 'brick';
+    const burst = style.explosive,
+      through = style.through;
+    const axis = style.normal?.clone() ?? velocity.clone().normalize().negate();
+    if (!style.exit && axis.dot(velocity) > 0) axis.negate();
+    const center = origin.clone().addScaledVector(axis, 0.12);
+    const scale = Math.min(1.6, style.scale) * (burst ? 1 : through ? 0.62 : 0.76);
+    const spread = Math.sqrt(scale);
+    light.position.copy(center).addScaledVector(axis, 0.4);
+    light.distance = scale * (burst ? 19 : 7);
+    light.intensity = (burst ? 1700 : 360) * scale ** 2;
+    flashAge = 0;
+    const spray = (extent) =>
+      new T.Vector3(rand(-1, 1), rand(-0.55, 1.1), rand(-1, 1))
+        .addScaledVector(axis, rand(0.6, 1.4))
+        .multiplyScalar(extent * spread);
+    const dustColor = metal ? 0x746c60 : brick ? 0xbe8261 : 0xc2b4a0;
+    const amount = Math.ceil((metal ? 11 : 21) * (burst ? 1.4 : 1) * (0.5 + scale * 0.55));
+    for (let i = 0; i < amount; i++) {
+      const size = rand(2, 6) * scale * (burst ? 1.32 : 1);
+      puff(
+        center,
+        spray(rand(2, 8)),
+        size,
+        rand(2.3, 6.8),
+        rand(0, 0.12),
+        i % 4 ? dustColor : 0x938a7b,
+        metal ? 0.23 : 0.47,
+        { groundY, drag: 2.15, rise: metal ? 0.91 : 0.15, grow: 1.1, drift: 0.17 },
+      );
+      if (burst && i < 9)
+        puff(center, spray(rand(3, 8)), rand(1.8, 4) * scale, rand(0.14, 0.39), rand(0, 0.04), 0xff872a, 0.62, {
+          groundY,
+          fire: rand(1, 2.7),
+          drag: 2.5,
+        });
+    }
+    for (let i = 0; i < 62 * spread && fragments.length < chips.instanceMatrix.count; i++) {
+      const hot = Math.random() < (metal ? 0.73 : 0.075);
+      fragments.push({
+        origin: center,
+        groundY,
+        surface: true,
+        age: rand(-0.05, 0),
+        v: spray(rand(3, 17)),
+        size: rand(0.015, 0.104) * scale * (hot ? 0.45 : 1.32),
+        tint: metal ? alloy : brick ? brickChip : stoneChip,
+        hot: hot ? rand(0.075, 0.33) : 0,
+      });
+    }
+  }
   function impact(origin, groundY, velocity, style) {
+    if (style.surface) return surfaceHit(origin, groundY, velocity, style);
     const { scale, steep, drift, duration, fire: flame } = style;
     const axis = new T.Vector3(velocity.x, 0, velocity.z).normalize();
     const center = origin.clone();
     const ground = new T.Vector3(origin.x, groundY + 0.08, origin.z);
-    const surface = !!style.surface;
-    const earth = !surface && origin.y <= groundY + 0.05;
+
+    const earth = !style.air && origin.y <= groundY + 0.05;
     center.y = Math.max(groundY + 0.67 * scale, origin.y);
     light.position.copy(center);
     light.position.y += scale * 2;
     light.distance = 115 * scale;
-    light.intensity = 62000 * scale ** 2 * flame;
+    light.intensity = 11500 * scale ** 2 * flame;
     flashAge = 0;
     const count = Math.min(1.32, 0.32 + 0.62 * scale);
     const bed = soilAt(origin.x, origin.z, style.depth);
@@ -277,6 +339,8 @@ export function createBlast(scene) {
     const speed = Math.sqrt(scale);
     function jet(horizontal, vertical, carry) {
       const a = rand(0, tau);
+      if (style.air)
+        return new T.Vector3().randomDirection().multiplyScalar((horizontal + vertical) * 0.63 * speed);
       return new T.Vector3(horizontal * Math.cos(a), vertical, horizontal * Math.sin(a))
         .addScaledVector(axis, carry * drift)
         .multiplyScalar(speed);
@@ -286,8 +350,8 @@ export function createBlast(scene) {
       puff(
         center,
         v,
-        rand(6, 15) * scale * flame,
-        rand(0.18, 0.73) * duration * flame,
+        rand(4, 10) * scale * flame,
+        rand(0.12, 0.42) * duration * flame,
         rand(0, 0.07),
         0xff7315,
         0.76,
@@ -303,9 +367,16 @@ export function createBlast(scene) {
         rand(10, 24) * scale,
         rand(7.8, 14.5) * duration,
         rand(0.01, 0.3),
-        surface ? (i % 3 ? 0x3c3b39 : 0x766d60) : i % 5 ? bed.sand : 0x726559,
-        surface ? 0.77 : 0.47,
-        { groundY, drag: 1.82, rise: rand(1.8, 4.1) * speed, grow: 1.12 },
+        style.air ? 0x8b8883 : i % 5 ? bed.sand : 0x726559,
+        0.47,
+        {
+          groundY,
+          drag: 1.82,
+          rise: rand(0.9, 5.1) * speed,
+          grow: rand(0.7, 1.35),
+          height: rand(0.73, 1.45),
+          drift: rand(0.12, 0.44),
+        },
       );
     }
     // Secondary wisps shed from the column as the hot core cools.
@@ -316,7 +387,7 @@ export function createBlast(scene) {
         rand(9, 17) * scale,
         rand(10, 17) * duration,
         rand(0.4, 2.6),
-        surface ? 0x5d5e60 : bed.fines,
+        style.air ? 0xaaa6a2 : bed.fines,
         0.37,
         { groundY, drag: 1.36, rise: rand(1, 2.8) * speed, height: 1.43, drift: 0.32 },
       );
@@ -325,7 +396,7 @@ export function createBlast(scene) {
     // feeds each fan as the leading edge breaks apart and falls away.
     if (earth) {
       const height = scale ** 0.7;
-      const rays = Math.ceil(16 + 9 * count);
+      const rays = Math.ceil(14 + 8 * count);
       for (let i = 0; i < rays; i++) {
         const a = (tau * (i + rand(-0.75, 0.75))) / rays;
         const inner = Math.random() < 0.26;
@@ -333,7 +404,7 @@ export function createBlast(scene) {
         const shade =
           Math.random() < bed.carbonate * 0.23 ? bed.chalk : inner || Math.random() < 0.34 ? bed.loam : bed.sand;
         const spread = inner ? rand(3, 10) : rand(16, 31);
-        const lift = (inner ? rand(42, 69) : rand(23, 54)) * (0.94 + 0.21 * steep);
+        const lift = (inner ? rand(42, 69) : rand(23, 54)) * (0.68 + 0.52 * steep);
         for (let j = 1; j <= 20; j++) {
           const t = (j + rand(-0.36, 0.36)) / 20;
           const out = spread * t;
@@ -343,7 +414,7 @@ export function createBlast(scene) {
             lift * t * rand(0.92, 1.05),
             Math.sin(a) * out + rand(-scatter, scatter),
           )
-            .addScaledVector(axis, drift * 13 * t)
+            .addScaledVector(axis, drift * 23 * t)
             .multiplyScalar(height);
           // Fine entrained dust sheds off the dense core and hangs in the gaps.
           if (j === 11 || j === 16)
@@ -370,19 +441,16 @@ export function createBlast(scene) {
         }
       }
     }
-    const amount = Math.min(
-      chips.instanceMatrix.count - fragments.length,
-      Math.ceil((surface ? 126 : 102) * count),
-    );
+    const amount = Math.min(chips.instanceMatrix.count - fragments.length, Math.ceil(102 * count));
     for (let i = 0; i < amount; i++) {
       fragments.push({
         origin: earth && i % 3 ? ground : center,
-        surface,
+        surface: false,
         groundY,
         age: rand(-0.11, 0),
         v: jet(rand(3, 26), rand(6, 32) * (0.6 + steep), rand(12, 35)),
-        size: rand(0.035, surface ? 0.147 : 0.3) * scale,
-        hot: Math.random() < (surface ? 0.84 : 0.35 * flame) ? rand(0.25, 1.05) * duration : 0,
+        size: rand(0.035, 0.3) * scale,
+        hot: Math.random() < 0.35 * flame ? rand(0.25, 1.05) * duration : 0,
       });
     }
   }
@@ -395,18 +463,18 @@ export function createBlast(scene) {
         t = (f.age += dt);
       if (t < 0) continue;
       pos.copy(f.origin).addScaledVector(f.v, t);
-      pos.y -= 10 * t * t;
+      pos.y -= 4.905 * t * t;
       if (pos.y < f.groundY) {
         fragments.splice(i, 1);
         continue;
       }
       if (t < f.hot) {
-        const size = (f.size + 0.07) * 4;
+        const size = f.surface ? 0.052 + f.size * 1.5 : (f.size + 0.025) * 2;
         const glow = 1 - t / f.hot;
         fire.put(pos, size, size, f.surface ? spark : ember, t / f.hot, glow);
         if (f.surface && glow > 0.25) {
           tail.copy(pos).addScaledVector(f.v, -0.007);
-          tail.y += 0.14 * t;
+          tail.y += 0.069 * t;
           fire.put(tail, size * 0.64, size * 0.64, ember, t / f.hot, glow * 0.5);
         }
       }
@@ -414,7 +482,7 @@ export function createBlast(scene) {
         .makeRotationX(t * 11 + i)
         .scale(posScale.set(f.size * 0.71, f.size, f.size * 1.54))
         .setPosition(pos);
-      chips.setColorAt(chips.count, f.surface ? alloy : soil);
+      chips.setColorAt(chips.count, f.tint ?? soil);
       chips.setMatrixAt(chips.count++, matrix);
     }
     if (chips.count) chips.instanceColor.needsUpdate = chips.instanceMatrix.needsUpdate = true;
@@ -461,6 +529,8 @@ export function createBlast(scene) {
   }
   const tail = new T.Vector3(),
     alloy = new T.Color(2.2, 2.6, 3.0),
+    brickChip = new T.Color(2.6, 1.45, 1.21),
+    stoneChip = new T.Color(3.8, 4.2, 4.5),
     soil = new T.Color(1, 1, 1);
   const spark = { tint: new T.Color(0xffda85), intensity: 16, seed: 1, spin: 0.5 };
   const posScale = new T.Vector3();

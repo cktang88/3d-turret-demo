@@ -10,7 +10,8 @@ export function createCameraRig(camera) {
   const aimLook = new THREE.Vector3(0, 1.5, -7);
   const mapCenter = new THREE.Vector3();
   let mapExtent = 20000;
-  let impactScale = 1;
+  let impactScale = 1,
+    targetView = false;
   const impactOrigin = new THREE.Vector3();
   const heading = new THREE.Vector3(0, 0, -1);
   const plotCenter = new THREE.Vector3();
@@ -56,6 +57,7 @@ export function createCameraRig(camera) {
       mapExtent = ctx.extent;
     }
     if (mode === 'impact' && ctx) {
+      targetView = !!ctx.target;
       impactOrigin.copy(ctx.pos);
       impactScale = ctx.scale ?? 1;
       setHeading(ctx.vel);
@@ -143,7 +145,13 @@ export function createCameraRig(camera) {
         .negate()
         .applyAxisAngle(
           up,
-          rig.inspection?.breach ? 0.13 : rig.inspection?.target ? 0.53 : 0.87 + 0.17 * pullback,
+          rig.inspection?.breach
+            ? 0.13
+            : rig.inspection?.target
+              ? 0.53
+              : targetView
+                ? 0.49 + 0.17 * pullback
+                : 0.87 + 0.17 * pullback,
         );
       offset.y = rig.inspection?.breach
         ? 0.15
@@ -155,7 +163,7 @@ export function createCameraRig(camera) {
       turn(offset.normalize()).multiplyScalar(distance);
       offset.y = Math.max((rig.inspection?.breach ? 0.6 : 4) - anchor.y, offset.y);
       look.copy(anchor);
-      if (!rig.inspection) look.y += (15 + 4 * pullback) * impactScale;
+      if (!rig.inspection && !targetView) look.y += (15 + 4 * pullback) * impactScale;
       // A short decaying camera kick, analytic so it is independent of frame rate.
       const kick = rig.inspection ? 0 : Math.exp(-elapsed * 6) * 1.45 * impactScale ** 1.4;
       look.x += kick * Math.sin(63 * elapsed);

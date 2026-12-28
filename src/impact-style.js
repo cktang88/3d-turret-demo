@@ -7,12 +7,12 @@ export function impactStyle(caliber, mode, vel, normal = { x: 0, y: 1, z: 0 }) {
     Math.max(0, -(vel.x * normal.x + vel.y * normal.y + vel.z * normal.z) / Math.max(0.001, speed)),
   );
   const burst = mode === 'burst';
-  const size = Math.min(
-    2.15,
-    Math.max(0.16, (caliber / 125) ** 0.71 * (0.42 + 0.58 * Math.min(1.8, speed / 480)) ** 0.72),
-  );
+  const rawSize = Math.max(0.16, (caliber / 125) ** 0.71 * (0.42 + 0.58 * Math.min(1.8, speed / 480)) ** 0.72);
+  // Preserve differences between heavy shots without unbounded overdraw.
+  const size = rawSize <= 1.35 ? rawSize : 1.35 + 1.2 * (1 - Math.exp(-(rawSize - 1.35) / 1.75));
   const scale = size * (burst ? 1.16 : 0.86);
-  const radius = Math.min(14, 5.1 * scale * (0.7 + 0.44 * steep));
+  const width = 5.1 * scale * (0.7 + 0.44 * steep);
+  const radius = width <= 9 ? width : 9 + 5 * (1 - Math.exp(-(width - 9) / 5));
   return {
     scale,
     radius,
