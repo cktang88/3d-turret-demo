@@ -3,7 +3,7 @@ import { serviceX } from './range-corridor.js';
 
 // Reuse the corridor thorn atlas at several scales, with scanned shrubs in
 // the foreground. Cells own their seeds, so nearby shots share the same grove.
-export function landingScrub(height, belt, plant, rock) {
+export function landingScrub(height, belt, plant, rock, original) {
   const group = new T.Group();
   const tmp = new T.Object3D();
   const color = new T.Color();
@@ -73,6 +73,7 @@ export function landingScrub(height, belt, plant, rock) {
           )
             continue;
           const y = height(x, z);
+          if (Math.abs(y - original(x, z)) > 0.02) continue;
           const h = k < mature ? 3.1 + size * 4.3 : 0.55 + size ** 2 * 1.65;
           tmp.position.set(x, y - 0.08, z);
           if (near && k === 6) {
@@ -117,5 +118,11 @@ export function landingScrub(height, belt, plant, rock) {
     // Retain the same foreground meshes if the impact is across a cell edge.
     if (cellX === undefined || Math.abs(cellX - x) > 1 || Math.abs(cellZ - z) > 1) populate(x, z);
   }
-  return { group, update };
+  return {
+    group,
+    update,
+    invalidate() {
+      cellX = undefined;
+    },
+  };
 }

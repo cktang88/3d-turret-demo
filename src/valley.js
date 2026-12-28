@@ -398,7 +398,7 @@ export async function valley(scene) {
     height = craters.height,
     detail = scatter(height, boulder.scene, plant.scene);
   const belt = scrubBelt(height);
-  const landing = landingScrub(height, belt, plant.scene, boulder.scene);
+  const landing = landingScrub(height, belt, plant.scene, boulder.scene, original);
   land.add(outposts(height), belt, landing.group);
   scene.add(land, detail);
   sky.mapping = T.EquirectangularReflectionMapping;

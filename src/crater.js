@@ -19,7 +19,7 @@ function stamp(point, velocity, { radius, depth, stretch }) {
     z,
     rx,
     rz,
-    step: 2 ** Math.floor(Math.log2(radius / 8)),
+    step: 2 ** Math.ceil(Math.log2(radius / 11)),
     apply(p) {
       const dx = p.x - x,
         dz = p.z - z;
@@ -95,11 +95,14 @@ function refineCell(tile, i, hit) {
   cell.stamps.push(hit);
   cell.vertices = Array.from(cell.points.values());
   for (const p of cell.vertices) hit.apply(p);
-  cell.triangles = Delaunator.from(
+  cell.last = 0;
+  const triangulation = Delaunator.from(
     cell.vertices,
     (p) => p.x,
     (p) => p.z,
-  ).triangles;
+  );
+  cell.triangles = triangulation.triangles;
+  cell.neighbors = triangulation.halfedges;
 }
 
 function rebuild(tile) {
@@ -151,7 +154,10 @@ function rebuild(tile) {
 // Collide with the very same triangles that the renderer uses.
 function sample(cell, x, z) {
   const { triangles: t, vertices: v } = cell;
-  for (let j = 0; j < t.length; j += 3) {
+  // Walk across adjacent triangles from the previous sample, so a moving
+  // projectile need not search every crater in a coarse terrain cell.
+  let j = cell.last;
+  for (let steps = 0; steps < t.length; steps += 3) {
     const a = v[t[j]],
       b = v[t[j + 1]],
       c = v[t[j + 2]];
@@ -161,10 +167,16 @@ function sample(cell, x, z) {
       cz = c.z - a.z;
     const det = bx * cz - bz * cx;
     const u = ((x - a.x) * cz - (z - a.z) * cx) / det;
-    if (u < -1e-7 || u > 1.0000001) continue;
+
     const w = ((z - a.z) * bx - (x - a.x) * bz) / det;
-    if (w >= -1e-7 && u + w <= 1.0000001)
-      return (1 - u - w) * (a.base + a.delta) + u * (b.base + b.delta) + w * (c.base + c.delta);
+    const h = 1 - u - w;
+    if (Math.min(u, w, h) >= -1e-7) {
+      cell.last = j;
+      return h * (a.base + a.delta) + u * (b.base + b.delta) + w * (c.base + c.delta);
+    }
+    const edge = cell.neighbors[j + (w < 0 ? 0 : h < 0 ? 1 : 2)];
+    if (edge < 0) break;
+    j = edge - (edge % 3);
   }
 }
 

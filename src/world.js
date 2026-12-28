@@ -165,6 +165,7 @@ export async function world(renderer, scene, camera) {
     renderer.toneMapping = lite ? T.ACESFilmicToneMapping : T.NoToneMapping;
     renderer.setPixelRatio(lite ? Math.min(1, 1000 / innerWidth) : Math.min(devicePixelRatio, 1.5));
   }
+  let terrainVersion = 0;
   quality.onchange = configure;
   configure();
   return {
@@ -182,6 +183,10 @@ export async function world(renderer, scene, camera) {
       const map = mode === 'map';
       const close = (mode === 'aim' || atMuzzle) && camera.position.length() < 50;
       land.visible = !map;
+      if (terrainVersion !== craters.count) {
+        landing.invalidate();
+        terrainVersion = craters.count;
+      }
       landing.update(mode === 'impact' ? impact : mode === 'follow' ? predicted : null, camera);
       detail.visible = close;
       dome.visible = !map;
